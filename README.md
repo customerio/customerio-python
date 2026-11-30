@@ -391,7 +391,9 @@ A device file needs these columns:
 
 Any other column is saved as a device attribute.
 
-Only people who already exist get devices. Rows for unknown people are skipped, and so are tokens repeated for another person. The skipped rows and the reasons are in the file at `error_download_url`, which can be set even when the import succeeds.
+Only people who already exist get devices. Rows for unknown people are skipped, and so are tokens repeated for another person. When rows were skipped, `error_download_url` can be set, even when the import succeeds.
+
+`error_download_url` is an App API route. Request it with your app key as a Bearer token to get a link to the file. The response is JSON with a `url` field, a short-lived link to a CSV of the skipped rows and the reasons.
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.create_import(...)`.
 
