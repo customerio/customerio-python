@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.4.0](https://github.com/customerio/customerio-python/compare/v3.3.0...v3.4.0) (2026-12-01)
+
+
+### Features
+
+* add create_import and get_import to APIClient ([#146](https://github.com/customerio/customerio-python/issues/146)) ([45b8282](https://github.com/customerio/customerio-python/commit/45b828215ba62ffb5fd4e4b309f6a11084831a79))
+
 ## [3.3.0](https://github.com/customerio/customerio-python/compare/v3.2.0...v3.3.0) (2026-11-26)
 
 
