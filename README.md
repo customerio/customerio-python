@@ -389,6 +389,40 @@ To change a message's content, `update_transactional_message_content(transaction
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_transactional_messages()`.
 
+## Read broadcasts and their metrics
+
+You can look up your API-triggered broadcasts, their actions and their metrics using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the broadcast and of its actions. A `language` is a code like `"fr"`; an empty string means the default language.
+
+* `list_broadcasts()`: every API-triggered broadcast in the workspace.
+* `get_broadcast(broadcast_id)`: one broadcast.
+* `get_broadcast_triggers(broadcast_id, ...)`: the times the broadcast was triggered, newest first, 10 at a time. It takes `limit` and `start`, a trigger id: only older triggers are returned, so pass the last id of the previous page.
+* `get_broadcast_actions(broadcast_id, ...)`: the broadcast's actions (messages and other steps), 10 at a time. It takes `start` (the `next` cursor from the previous page), `limit` and `sort` (`"asc"`, the default, or `"desc"`).
+* `get_broadcast_action(broadcast_id, action_id)`: one action.
+* `get_broadcast_action_language(broadcast_id, action_id, language)`: an action's translation in one language.
+* `get_broadcast_messages(broadcast_id, ...)`: the messages the broadcast sent. It takes `start` (the `next` cursor from the previous page), `limit`, `metric`, `type` (a channel, like `"email"`), `start_ts`, `end_ts` and `get_tracked_responses`.
+* `get_broadcast_metrics(broadcast_id, ...)`: delivery metrics over time. It takes `period` (`"hours"`, `"days"`, `"weeks"` or `"months"`), `steps` and `type`.
+* `get_broadcast_metrics_links(broadcast_id, ...)`: link clicks over time. It takes `period`, `steps` and `unique`, `True` to count each person's clicks once.
+* `get_broadcast_action_metrics(broadcast_id, action_id, ...)` and `get_broadcast_action_metrics_links(broadcast_id, action_id, ...)`: the same for one action. They take `period` and `steps`, and the link metrics also take `unique`; the channel comes from the action.
+
+The filters are optional keyword arguments, left out of the request when `None`. Each call returns the API's JSON as a dict.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+broadcast = client.list_broadcasts()["broadcasts"][0]
+print(broadcast["id"], broadcast["name"])
+
+metrics = client.get_broadcast_metrics(broadcast["id"], period="days", steps=7)
+print(metrics["metric"]["series"])
+
+page = client.get_broadcast_messages(broadcast["id"], limit=10, type="email")
+print(len(page["messages"]), page.get("next"))
+```
+
+With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_broadcasts()`.
+
 ## Import data from a CSV
 
 Use `create_import` to start an import from a CSV file at a public URL, and `get_import` to read its result. Both calls use an [app key](https://customer.io/docs/managing-credentials#app-api-keys).
