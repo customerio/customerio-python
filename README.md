@@ -580,7 +580,8 @@ if export["status"] == "done":
 * `list_exports()` returns the recent exports, newest first.
 
 ```python
-export = client.create_deliveries_export(campaign_id=46, metric="delivered", start=1717200000)["export"]
+response = client.create_deliveries_export(campaign_id=46, metric="delivered", start=1717200000)
+export = response["export"]
 ```
 
 With the one key `Client`, the same calls are on `cio.api_client`.
