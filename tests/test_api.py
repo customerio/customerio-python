@@ -454,6 +454,9 @@ class TestAPIClient(HTTPSTestCase):
     def test_get_broadcast_actions(self):
         seen = self._expect_get("/v1/broadcasts/7/actions")
         self.assertEqual(self.client.get_broadcast_actions(7), {})
+
+        self._expect_get("/v1/broadcasts/7/actions?start=abc%3D&limit=5&sort=desc")
+        self.client.get_broadcast_actions(7, start="abc=", limit=5, sort="desc")
         self.assertEqual(len(seen), 1)
 
     def test_get_broadcast_action(self):
@@ -478,6 +481,9 @@ class TestAPIClient(HTTPSTestCase):
     def test_get_broadcast_action_metrics_links(self):
         seen = self._expect_get("/v1/broadcasts/7/actions/21/metrics/links?period=days&steps=2")
         self.client.get_broadcast_action_metrics_links(7, 21, period="days", steps=2)
+
+        self._expect_get("/v1/broadcasts/7/actions/21/metrics/links?unique=true")
+        self.client.get_broadcast_action_metrics_links(7, 21, unique=True)
         self.assertEqual(len(seen), 1)
 
     def test_get_broadcast_messages(self):
@@ -513,6 +519,9 @@ class TestAPIClient(HTTPSTestCase):
     def test_get_broadcast_triggers(self):
         seen = self._expect_get("/v1/broadcasts/7/triggers")
         self.assertEqual(self.client.get_broadcast_triggers(7), {})
+
+        self._expect_get("/v1/broadcasts/7/triggers?start=42&limit=5")
+        self.client.get_broadcast_triggers(7, start=42, limit=5)
         self.assertEqual(len(seen), 1)
 
     def test_broadcast_methods_require_ids(self):

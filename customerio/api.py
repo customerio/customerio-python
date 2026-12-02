@@ -336,12 +336,16 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", self._broadcast_url(broadcast_id))
         return resp.json()
 
-    def get_broadcast_actions(self, broadcast_id):
+    def get_broadcast_actions(self, broadcast_id, start=None, limit=None, sort=None):
         """Return the actions (messages and other steps) of a broadcast.
 
-        The response is ``{"actions": [...]}``.
+        The response is ``{"actions": [...]}``, plus ``"next"`` when there are more
+        actions. All filters are optional: ``start`` is the ``next`` cursor from a
+        previous page, ``limit`` is the page size (the API defaults to 10), and
+        ``sort`` is ``"asc"`` (the default) or ``"desc"``.
         """
-        resp = self.send_request("GET", self._broadcast_url(broadcast_id) + "/actions")
+        query = _query_string({"start": start, "limit": limit, "sort": sort})
+        resp = self.send_request("GET", self._broadcast_url(broadcast_id) + "/actions" + query)
         return resp.json()
 
     def get_broadcast_action(self, broadcast_id, action_id):
@@ -375,12 +379,15 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", url)
         return resp.json()
 
-    def get_broadcast_action_metrics_links(self, broadcast_id, action_id, period=None, steps=None):
+    def get_broadcast_action_metrics_links(
+        self, broadcast_id, action_id, period=None, steps=None, unique=None
+    ):
         """Return link click metrics for one broadcast action over time.
 
         ``period`` and ``steps`` work as in :meth:`get_broadcast_action_metrics`.
+        ``unique=True`` counts each person once per link.
         """
-        query = _query_string({"period": period, "steps": steps})
+        query = _query_string({"period": period, "steps": steps, "unique": unique})
         url = self._broadcast_action_url(broadcast_id, action_id) + "/metrics/links" + query
         resp = self.send_request("GET", url)
         return resp.json()
@@ -441,9 +448,15 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", url)
         return resp.json()
 
-    def get_broadcast_triggers(self, broadcast_id):
-        """Return the API triggers sent for a broadcast (``{"triggers": [...]}``)."""
-        resp = self.send_request("GET", self._broadcast_url(broadcast_id) + "/triggers")
+    def get_broadcast_triggers(self, broadcast_id, start=None, limit=None):
+        """Return the API triggers sent for a broadcast (``{"triggers": [...]}``), newest first.
+
+        Both filters are optional: ``limit`` is the page size (the API defaults to 10),
+        and ``start`` is a trigger id; the page holds the triggers older than it. To read
+        the next page, pass the id of the last trigger on the current one.
+        """
+        query = _query_string({"start": start, "limit": limit})
+        resp = self.send_request("GET", self._broadcast_url(broadcast_id) + "/triggers" + query)
         return resp.json()
 
     def _broadcast_url(self, broadcast_id):
