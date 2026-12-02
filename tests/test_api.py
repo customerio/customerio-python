@@ -279,6 +279,172 @@ class TestAPIClient(HTTPSTestCase):
         with self.assertRaises(CustomerIOException):
             self.client.get_import("")
 
+    def _expect_get(self, url_suffix):
+        """Checks the next requests are body-less GETs to ``url_suffix``; returns them."""
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "GET")
+            self.assertIsNone(request.body)
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            self.assertTrue(
+                request.url.endswith(url_suffix),
+                f"url: {request.url} expected suffix: {url_suffix}",
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        return requests_seen
+
+    def test_list_transactional_messages(self):
+        seen = self._expect_get("/v1/transactional")
+        self.assertEqual(self.client.list_transactional_messages(), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_transactional_message(self):
+        seen = self._expect_get("/v1/transactional/3")
+        self.assertEqual(self.client.get_transactional_message(3), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_transactional_message_contents(self):
+        seen = self._expect_get("/v1/transactional/3/contents")
+        self.assertEqual(self.client.get_transactional_message_contents(3), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_transactional_message_content(self):
+        seen = self._expect_get("/v1/transactional/3/contents/139")
+        self.assertEqual(self.client.get_transactional_message_content(3, 139), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_transactional_message_language(self):
+        seen = self._expect_get("/v1/transactional/3/language/pt-BR")
+        self.assertEqual(self.client.get_transactional_message_language(3, "pt-BR"), {})
+
+        # An empty language selects the default language.
+        self._expect_get("/v1/transactional/3/language/")
+        self.client.get_transactional_message_language(3, "")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_transactional_message_deliveries(self):
+        seen = self._expect_get("/v1/transactional/3/messages")
+        self.client.get_transactional_message_deliveries(3)
+
+        self._expect_get(
+            "/v1/transactional/3/messages?start=abc%3D&limit=10&metric=delivered&state=sent"
+            "&start_ts=1700000000&end_ts=1700086400&get_tracked_responses=true"
+        )
+        self.client.get_transactional_message_deliveries(
+            3,
+            start="abc=",
+            limit=10,
+            metric="delivered",
+            state="sent",
+            start_ts=1700000000,
+            end_ts=1700086400,
+            get_tracked_responses=True,
+        )
+        self.assertEqual(len(seen), 1)
+
+    def test_get_transactional_message_metrics(self):
+        seen = self._expect_get("/v1/transactional/3/metrics?period=weeks&steps=4")
+        self.assertEqual(
+            self.client.get_transactional_message_metrics(3, period="weeks", steps=4), {}
+        )
+        self.assertEqual(len(seen), 1)
+
+    def test_get_transactional_message_link_metrics(self):
+        seen = self._expect_get("/v1/transactional/3/metrics/links?period=days&unique=false")
+        self.client.get_transactional_message_link_metrics(3, period="days", unique=False)
+        self.assertEqual(len(seen), 1)
+
+    def test_update_transactional_message_content(self):
+        content = {"subject": "Welcome", "body": "<p>Hello</p>"}
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "PUT",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/transactional/3/content/139",
+                    "body": content,
+                },
+            )
+        )
+
+        self.assertEqual(self.client.update_transactional_message_content(3, 139, content), {})
+
+    def test_update_transactional_message_language(self):
+        content = {"subject": "Bienvenue"}
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "PUT",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/transactional/3/language/fr",
+                    "body": content,
+                },
+            )
+        )
+
+        self.assertEqual(self.client.update_transactional_message_language(3, "fr", content), {})
+
+    def test_transactional_message_methods_require_ids(self):
+        for transactional_id in (None, ""):
+            with self.assertRaises(CustomerIOException):
+                self.client.get_transactional_message(transactional_id)
+            with self.assertRaises(CustomerIOException):
+                self.client.get_transactional_message_deliveries(transactional_id)
+
+        with self.assertRaises(CustomerIOException):
+            self.client.get_transactional_message_content(3, None)
+        with self.assertRaises(CustomerIOException):
+            self.client.get_transactional_message_language(3, None)
+        with self.assertRaises(CustomerIOException):
+            self.client.update_transactional_message_content(3, "", {"body": "x"})
+        with self.assertRaises(CustomerIOException):
+            self.client.update_transactional_message_content(3, 139, "body")
+        with self.assertRaises(CustomerIOException):
+            self.client.update_transactional_message_language(3, "fr", None)
+
+    def test_send_request_optional_fields(self):
+        base = {"transactional_message_id": "welcome", "identifiers": {"id": "customer_1"}}
+
+        email = SendEmailRequest(**base, auto_create=True)
+        self.assertEqual(email._to_dict(), base | {"auto_create": True})
+
+        push = SendPushRequest(**base, platform="ios", auto_create=True)
+        self.assertEqual(push._to_dict(), base | {"platform": "ios", "auto_create": True})
+
+        sms = SendSMSRequest(**base, _from="+15550000000", tracked=False, auto_create=True)
+        self.assertEqual(
+            sms._to_dict(),
+            base | {"from": "+15550000000", "tracked": False, "auto_create": True},
+        )
+
+        whatsapp = SendWhatsAppRequest(**base, _from="+15550000000")
+        self.assertEqual(whatsapp._to_dict(), base | {"from": "+15550000000"})
+
+        inbox = SendInboxMessageRequest(**base, to="customer_2", auto_create=True)
+        self.assertEqual(inbox._to_dict(), base | {"to": "customer_2", "auto_create": True})
+
+        in_app = SendInAppRequest(**base, auto_create=True)
+        self.assertEqual(in_app._to_dict(), base | {"auto_create": True})
+
+        # Unset fields stay out of the payload.
+        for request in (
+            SendEmailRequest(**base),
+            SendPushRequest(**base),
+            SendSMSRequest(**base),
+            SendWhatsAppRequest(**base),
+            SendInboxMessageRequest(**base),
+            SendInAppRequest(**base),
+        ):
+            self.assertEqual(request._to_dict(), base)
+
 
 if __name__ == "__main__":
     unittest.main()

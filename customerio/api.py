@@ -3,7 +3,7 @@ Implements the client that interacts with Customer.io's App API using app keys.
 """
 
 import base64
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from .client_base import ClientBase, CustomerIOException
 from .regions import Region, Regions
@@ -15,6 +15,29 @@ def _payload_from_fields(source, field_map):
         for field, name in field_map.items()
         if (value := getattr(source, field, None)) is not None
     }
+
+
+def _path_segment(name, value):
+    """Return ``value`` escaped for use as one URL path segment.
+
+    Raises :class:`CustomerIOException` when ``value`` is ``None`` or empty.
+    """
+    if value is None or value == "":
+        raise CustomerIOException(f"{name} is required")
+    return quote(str(value), safe="")
+
+
+def _query_string(params):
+    """Build a ``?key=value`` query string, skipping ``None`` values.
+
+    Booleans are sent as ``true`` or ``false``.
+    """
+    query = {
+        key: (str(value).lower() if isinstance(value, bool) else value)
+        for key, value in params.items()
+        if value is not None
+    }
+    return f"?{urlencode(query)}" if query else ""
 
 
 COMMON_MESSAGE_FIELD_MAP = {
@@ -45,6 +68,7 @@ EMAIL_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP | {
     "tracked": "tracked",
     "attachments": "attachments",
     "disable_css_preprocessing": "disable_css_preprocessing",
+    "auto_create": "auto_create",
 }
 
 PUSH_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP | {
@@ -58,21 +82,35 @@ PUSH_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP | {
     "custom_payload": "custom_payload",
     "device": "custom_device",
     "sound": "sound",
+    "platform": "platform",
+    "auto_create": "auto_create",
 }
 
 SMS_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP | {
+    # from is a reserved keyword, so the object field is `_from`.
+    "_from": "from",
     "to": "to",
     "send_to_unsubscribed": "send_to_unsubscribed",
+    "tracked": "tracked",
+    "auto_create": "auto_create",
 }
 
 WHATSAPP_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP | {
+    # from is a reserved keyword, so the object field is `_from`.
+    "_from": "from",
     "to": "to",
     "send_to_unsubscribed": "send_to_unsubscribed",
     "tracked": "tracked",
 }
 
-INBOX_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP
-IN_APP_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP
+INBOX_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP | {
+    "to": "to",
+    "auto_create": "auto_create",
+}
+
+IN_APP_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP | {
+    "auto_create": "auto_create",
+}
 
 
 class APIClient(ClientBase):
@@ -156,6 +194,141 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", url)
         return resp.json()
 
+    def list_transactional_messages(self):
+        """Return the transactional messages in the workspace (``{"messages": [...]}``).
+
+        This lists the messages you trigger, not their deliveries.
+        """
+        resp = self.send_request("GET", self.url + "/v1/transactional")
+        return resp.json()
+
+    def get_transactional_message(self, transactional_id):
+        """Return the transactional message with the given id (``{"message": {...}}``)."""
+        url = self._transactional_url(transactional_id)
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_transactional_message_contents(self, transactional_id):
+        """Return every content variant (one per language) of a transactional message.
+
+        The response is ``{"contents": [...]}``.
+        """
+        url = self._transactional_url(transactional_id) + "/contents"
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_transactional_message_content(self, transactional_id, content_id):
+        """Return one content variant of a transactional message by its id.
+
+        The response is ``{"content": {...}}``. To look a variant up by language, use
+        :meth:`get_transactional_message_language`.
+        """
+        content = _path_segment("content_id", content_id)
+        url = f"{self._transactional_url(transactional_id)}/contents/{content}"
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_transactional_message_language(self, transactional_id, language):
+        """Return the content variant of a transactional message for a language.
+
+        ``language`` is a language tag such as ``"fr"``. An empty string selects the
+        default language.
+        """
+        url = self._transactional_language_url(transactional_id, language)
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_transactional_message_deliveries(
+        self,
+        transactional_id,
+        start=None,
+        limit=None,
+        metric=None,
+        state=None,
+        start_ts=None,
+        end_ts=None,
+        get_tracked_responses=None,
+    ):
+        """Return the deliveries (individual sends) of a transactional message.
+
+        All filters are optional. ``start`` is the ``next`` cursor from a previous page,
+        ``metric`` (such as ``"delivered"``) and ``state`` (such as ``"sent"``) filter the
+        deliveries, ``start_ts`` and ``end_ts`` are Unix timestamps, and
+        ``get_tracked_responses=True`` adds in-app survey responses to each delivery.
+        """
+        query = _query_string(
+            {
+                "start": start,
+                "limit": limit,
+                "metric": metric,
+                "state": state,
+                "start_ts": start_ts,
+                "end_ts": end_ts,
+                "get_tracked_responses": get_tracked_responses,
+            }
+        )
+        url = self._transactional_url(transactional_id) + "/messages" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_transactional_message_metrics(self, transactional_id, period=None, steps=None):
+        """Return delivery metrics for a transactional message over time.
+
+        ``period`` is ``"hours"``, ``"days"``, ``"weeks"`` or ``"months"`` and ``steps`` is
+        the number of periods to return. Both are optional.
+        """
+        query = _query_string({"period": period, "steps": steps})
+        url = self._transactional_url(transactional_id) + "/metrics" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_transactional_message_link_metrics(
+        self, transactional_id, period=None, steps=None, unique=None
+    ):
+        """Return link click metrics for a transactional message over time.
+
+        ``period`` and ``steps`` work as in :meth:`get_transactional_message_metrics`.
+        ``unique=True`` counts each person once per link.
+        """
+        query = _query_string({"period": period, "steps": steps, "unique": unique})
+        url = self._transactional_url(transactional_id) + "/metrics/links" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def update_transactional_message_content(self, transactional_id, content_id, content):
+        """Overwrite a content variant of a transactional message and return the result.
+
+        ``content`` is a dict of the fields to set, such as ``body``, ``subject`` or
+        ``from``. Future sends use the new content, so test it first.
+        """
+        if not isinstance(content, dict):
+            raise CustomerIOException("content must be a dict")
+        content_segment = _path_segment("content_id", content_id)
+        url = f"{self._transactional_url(transactional_id)}/content/{content_segment}"
+        resp = self.send_request("PUT", url, content)
+        return resp.json()
+
+    def update_transactional_message_language(self, transactional_id, language, content):
+        """Overwrite the content variant of a transactional message for a language.
+
+        ``language`` works as in :meth:`get_transactional_message_language` and
+        ``content`` as in :meth:`update_transactional_message_content`.
+        """
+        if not isinstance(content, dict):
+            raise CustomerIOException("content must be a dict")
+        url = self._transactional_language_url(transactional_id, language)
+        resp = self.send_request("PUT", url, content)
+        return resp.json()
+
+    def _transactional_url(self, transactional_id):
+        return f"{self.url}/v1/transactional/{_path_segment('transactional_id', transactional_id)}"
+
+    def _transactional_language_url(self, transactional_id, language):
+        if language is None:
+            raise CustomerIOException("language is required")
+        language_segment = quote(str(language), safe="")
+        return f"{self._transactional_url(transactional_id)}/language/{language_segment}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
@@ -164,7 +337,11 @@ class APIClient(ClientBase):
 
 
 class SendEmailRequest:
-    """An object with all the options available for triggering a transactional email message."""
+    """An object with all the options available for triggering a transactional email message.
+
+    ``auto_create=True`` creates an empty transactional message when ``transactional_message_id``
+    is a string that matches none.
+    """
 
     def __init__(
         self,
@@ -191,6 +368,7 @@ class SendEmailRequest:
         disable_css_preprocessing=None,
         send_at=None,
         language=None,
+        auto_create=None,
     ):
         self.transactional_message_id = transactional_message_id
         self.to = to
@@ -215,6 +393,7 @@ class SendEmailRequest:
         self.disable_css_preprocessing = disable_css_preprocessing
         self.send_at = send_at
         self.language = language
+        self.auto_create = auto_create
 
     def attach(self, name, content, encode=True):
         """Helper method to add base64-encoded attachments."""
@@ -238,7 +417,13 @@ class SendEmailRequest:
 
 
 class SendPushRequest:
-    """An object with all the options available for triggering a transactional push message."""
+    """An object with all the options available for triggering a transactional push message.
+
+    ``platform`` (``"all"``, ``"ios"``, ``"android"``, ``"web"`` or ``"all_and_web"``) overrides
+    the message's platform for this send; the API marks it deprecated. ``auto_create=True``
+    creates an empty transactional message when ``transactional_message_id`` is a string that
+    matches none.
+    """
 
     def __init__(
         self,
@@ -259,6 +444,8 @@ class SendPushRequest:
         custom_payload=None,
         device=None,
         sound=None,
+        platform=None,
+        auto_create=None,
     ):
         self.transactional_message_id = transactional_message_id
         self.to = to
@@ -278,6 +465,8 @@ class SendPushRequest:
         self.custom_payload = custom_payload
         self.device = device
         self.sound = sound
+        self.platform = platform
+        self.auto_create = auto_create
 
     def _to_dict(self):
         """Build a request payload from the object."""
@@ -285,7 +474,13 @@ class SendPushRequest:
 
 
 class SendSMSRequest:
-    """An object with all the options available for triggering a transactional SMS message."""
+    """An object with all the options available for triggering a transactional SMS message.
+
+    ``_from`` (sent as ``from``) overrides the sender with a number or sender ID verified in
+    your Twilio account, ``tracked`` turns link tracking on or off for this send, and
+    ``auto_create=True`` creates an empty transactional message when
+    ``transactional_message_id`` is a string that matches none.
+    """
 
     def __init__(
         self,
@@ -298,6 +493,9 @@ class SendSMSRequest:
         message_data=None,
         send_at=None,
         language=None,
+        _from=None,
+        tracked=None,
+        auto_create=None,
     ):
         self.transactional_message_id = transactional_message_id
         self.to = to
@@ -308,6 +506,9 @@ class SendSMSRequest:
         self.message_data = message_data
         self.send_at = send_at
         self.language = language
+        self._from = _from
+        self.tracked = tracked
+        self.auto_create = auto_create
 
     def _to_dict(self):
         """Build a request payload from the object."""
@@ -315,7 +516,11 @@ class SendSMSRequest:
 
 
 class SendWhatsAppRequest:
-    """An object with all the options available for triggering a transactional WhatsApp message."""
+    """An object with all the options available for triggering a transactional WhatsApp message.
+
+    ``_from`` (sent as ``from``) overrides the sender with a WhatsApp-approved sender in your
+    workspace.
+    """
 
     def __init__(
         self,
@@ -329,6 +534,7 @@ class SendWhatsAppRequest:
         message_data=None,
         send_at=None,
         language=None,
+        _from=None,
     ):
         self.transactional_message_id = transactional_message_id
         self.to = to
@@ -340,6 +546,7 @@ class SendWhatsAppRequest:
         self.message_data = message_data
         self.send_at = send_at
         self.language = language
+        self._from = _from
 
     def _to_dict(self):
         """Build a request payload from the object."""
@@ -347,7 +554,12 @@ class SendWhatsAppRequest:
 
 
 class SendInboxMessageRequest:
-    """An object with all the options available for triggering a transactional inbox message."""
+    """An object with all the options available for triggering a transactional inbox message.
+
+    ``to`` optionally overrides the recipient, which is normally the person in
+    ``identifiers``. ``auto_create=True`` creates an empty transactional message when
+    ``transactional_message_id`` is a new string; it has no content until you add it in the UI.
+    """
 
     def __init__(
         self,
@@ -358,6 +570,8 @@ class SendInboxMessageRequest:
         message_data=None,
         send_at=None,
         language=None,
+        to=None,
+        auto_create=None,
     ):
         self.transactional_message_id = transactional_message_id
         self.identifiers = identifiers
@@ -366,6 +580,8 @@ class SendInboxMessageRequest:
         self.message_data = message_data
         self.send_at = send_at
         self.language = language
+        self.to = to
+        self.auto_create = auto_create
 
     def _to_dict(self):
         """Build a request payload from the object."""
@@ -373,7 +589,11 @@ class SendInboxMessageRequest:
 
 
 class SendInAppRequest:
-    """An object with all the options available for triggering a transactional in-app message."""
+    """An object with all the options available for triggering a transactional in-app message.
+
+    ``auto_create=True`` creates an empty transactional message when
+    ``transactional_message_id`` is a new string; it has no content until you add it in the UI.
+    """
 
     def __init__(
         self,
@@ -384,6 +604,7 @@ class SendInAppRequest:
         message_data=None,
         send_at=None,
         language=None,
+        auto_create=None,
     ):
         self.transactional_message_id = transactional_message_id
         self.identifiers = identifiers
@@ -392,6 +613,7 @@ class SendInAppRequest:
         self.message_data = message_data
         self.send_at = send_at
         self.language = language
+        self.auto_create = auto_create
 
     def _to_dict(self):
         """Build a request payload from the object."""
