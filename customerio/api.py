@@ -291,10 +291,11 @@ class APIClient(ClientBase):
         return resp.json()
 
     def update_transactional_message_content(self, transactional_id, content_id, content):
-        """Overwrite a content variant of a transactional message and return the result.
+        """Update a content variant of a transactional message and return the result.
 
-        ``content`` is a dict of the fields to set, such as ``body``, ``subject`` or
-        ``from``. Future sends use the new content, so test it first.
+        ``content`` is a dict of the fields to change, such as ``body``, ``subject``,
+        ``preheader_text`` or ``from_id``; only those fields change, and later sends use
+        the updated variant, so test it first.
         """
         if not isinstance(content, dict):
             raise CustomerIOException("content must be a dict")
@@ -304,10 +305,11 @@ class APIClient(ClientBase):
         return resp.json()
 
     def update_transactional_message_language(self, transactional_id, language, content):
-        """Overwrite the content variant of a transactional message for a language.
+        """Update the content variant of a transactional message for a language.
 
         ``language`` works as in :meth:`get_transactional_message_language` and
-        ``content`` as in :meth:`update_transactional_message_content`.
+        ``content`` as in :meth:`update_transactional_message_content`: only the fields
+        sent change.
         """
         if not isinstance(content, dict):
             raise CustomerIOException("content must be a dict")

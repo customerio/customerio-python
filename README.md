@@ -355,6 +355,40 @@ response = client.send_whatsapp(request)
 print(response)
 ```
 
+## Read and update transactional messages
+
+You can look up your transactional messages, their content and their metrics using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the message and of its content variants. A `language` is a code like `"fr"`; an empty string means the default language.
+
+* `list_transactional_messages()`: every transactional message in the workspace, without its content.
+* `get_transactional_message(transactional_id)`: one message's settings.
+* `get_transactional_message_contents(transactional_id)`: the message's content variants, one per language.
+* `get_transactional_message_content(transactional_id, content_id)`: one content variant.
+* `get_transactional_message_language(transactional_id, language)`: the variant in one language.
+* `get_transactional_message_deliveries(transactional_id, ...)`: the messages it sent. It takes `start` (the `next` cursor from the previous page), `limit`, `metric`, `start_ts`, `end_ts` and `get_tracked_responses`.
+* `get_transactional_message_metrics(transactional_id, ...)`: delivery metrics over time. It takes `period` (`"hours"`, `"days"`, `"weeks"` or `"months"`) and `steps`.
+* `get_transactional_message_link_metrics(transactional_id, ...)`: link clicks over time. It takes `period`, `steps` and `unique`, `True` to count each person's clicks once.
+
+The filters are optional keyword arguments, left out of the request when `None`. Each call returns the API's JSON as a dict.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+message = client.list_transactional_messages()["messages"][0]
+print(message["id"], message["name"])
+
+page = client.get_transactional_message_deliveries(message["id"], limit=10, metric="delivered")
+print(len(page["messages"]), page.get("next"))
+
+metrics = client.get_transactional_message_metrics(message["id"], period="days", steps=7)
+print(metrics["metric"]["series"])
+```
+
+To change a message's content, `update_transactional_message_content(transactional_id, content_id, content)` and `update_transactional_message_language(transactional_id, language, content)` take a dict of the fields to change, like `{"subject": "Your order shipped", "body": "..."}`. Only the fields you send change, and every later send uses the updated variant, so test it first.
+
+With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_transactional_messages()`.
+
 ## Import data from a CSV
 
 Use `create_import` to start an import from a CSV file at a public URL, and `get_import` to read its result. Both calls use an [app key](https://customer.io/docs/managing-credentials#app-api-keys).
