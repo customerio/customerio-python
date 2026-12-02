@@ -852,6 +852,72 @@ class TestCustomerIO(HTTPSTestCase):
         with self.assertRaises(CustomerIOException):
             self.cio.batch(None)
 
+    def test_add_customers_to_segment_call(self):
+        requests_seen = []
+
+        def check_request(url_suffix, resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": _basic_auth_str("siteid", "apikey"),
+                    "content_type": "application/json",
+                    "url_suffix": url_suffix,
+                    "body": {"ids": ["1", "2"]},
+                },
+            )
+
+        self.cio.http.hooks = dict(
+            response=partial(check_request, "/api/v1/segments/4/add_customers")
+        )
+        self.cio.add_customers_to_segment(4, ["1", 2])
+
+        self.cio.http.hooks = dict(
+            response=partial(check_request, "/api/v1/segments/4/add_customers?id_type=email")
+        )
+        self.cio.add_customers_to_segment("4", ["1", "2"], id_type=EMAIL)
+        self.assertEqual(len(requests_seen), 2)
+
+    def test_remove_customers_from_segment_call(self):
+        requests_seen = []
+
+        def check_request(url_suffix, resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": _basic_auth_str("siteid", "apikey"),
+                    "content_type": "application/json",
+                    "url_suffix": url_suffix,
+                    "body": {"ids": ["1", "2"]},
+                },
+            )
+
+        self.cio.http.hooks = dict(
+            response=partial(check_request, "/api/v1/segments/4/remove_customers")
+        )
+        self.cio.remove_customers_from_segment(4, [1, "2"])
+
+        self.cio.http.hooks = dict(
+            response=partial(check_request, "/api/v1/segments/4/remove_customers?id_type=cio_id")
+        )
+        self.cio.remove_customers_from_segment(4, ["1", "2"], id_type=CIOID)
+        self.assertEqual(len(requests_seen), 2)
+
+    def test_segment_membership_calls_require_args(self):
+        requests_seen = []
+        self.cio.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for method in (self.cio.add_customers_to_segment, self.cio.remove_customers_from_segment):
+            for segment_id in (None, ""):
+                with self.assertRaises(CustomerIOException):
+                    method(segment_id, ["1"])
+            for ids in (None, [], "1", [{"id": "1"}]):
+                with self.assertRaises(CustomerIOException):
+                    method(4, ids)
+        self.assertEqual(requests_seen, [])
+
 
 if __name__ == "__main__":
     unittest.main()
