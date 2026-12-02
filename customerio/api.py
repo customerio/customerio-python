@@ -244,7 +244,6 @@ class APIClient(ClientBase):
         start=None,
         limit=None,
         metric=None,
-        state=None,
         start_ts=None,
         end_ts=None,
         get_tracked_responses=None,
@@ -252,8 +251,8 @@ class APIClient(ClientBase):
         """Return the deliveries (individual sends) of a transactional message.
 
         All filters are optional. ``start`` is the ``next`` cursor from a previous page,
-        ``metric`` (such as ``"delivered"``) and ``state`` (such as ``"sent"``) filter the
-        deliveries, ``start_ts`` and ``end_ts`` are Unix timestamps, and
+        ``metric`` (such as ``"delivered"``) filters the deliveries, ``start_ts`` and
+        ``end_ts`` are Unix timestamps, and
         ``get_tracked_responses=True`` adds in-app survey responses to each delivery.
         """
         query = _query_string(
@@ -261,7 +260,6 @@ class APIClient(ClientBase):
                 "start": start,
                 "limit": limit,
                 "metric": metric,
-                "state": state,
                 "start_ts": start_ts,
                 "end_ts": end_ts,
                 "get_tracked_responses": get_tracked_responses,

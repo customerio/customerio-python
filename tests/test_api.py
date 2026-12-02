@@ -331,7 +331,7 @@ class TestAPIClient(HTTPSTestCase):
         self.client.get_transactional_message_deliveries(3)
 
         self._expect_get(
-            "/v1/transactional/3/messages?start=abc%3D&limit=10&metric=delivered&state=sent"
+            "/v1/transactional/3/messages?start=abc%3D&limit=10&metric=delivered"
             "&start_ts=1700000000&end_ts=1700086400&get_tracked_responses=true"
         )
         self.client.get_transactional_message_deliveries(
@@ -339,7 +339,6 @@ class TestAPIClient(HTTPSTestCase):
             start="abc=",
             limit=10,
             metric="delivered",
-            state="sent",
             start_ts=1700000000,
             end_ts=1700086400,
             get_tracked_responses=True,
