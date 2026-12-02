@@ -415,8 +415,8 @@ class TestAPIClient(HTTPSTestCase):
         email = SendEmailRequest(**base, auto_create=True)
         self.assertEqual(email._to_dict(), base | {"auto_create": True})
 
-        push = SendPushRequest(**base, platform="ios", auto_create=True)
-        self.assertEqual(push._to_dict(), base | {"platform": "ios", "auto_create": True})
+        push = SendPushRequest(**base, auto_create=True)
+        self.assertEqual(push._to_dict(), base | {"auto_create": True})
 
         sms = SendSMSRequest(**base, _from="+15550000000", tracked=False, auto_create=True)
         self.assertEqual(

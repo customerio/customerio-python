@@ -82,7 +82,6 @@ PUSH_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP | {
     "custom_payload": "custom_payload",
     "device": "custom_device",
     "sound": "sound",
-    "platform": "platform",
     "auto_create": "auto_create",
 }
 
@@ -417,10 +416,8 @@ class SendEmailRequest:
 class SendPushRequest:
     """An object with all the options available for triggering a transactional push message.
 
-    ``platform`` (``"all"``, ``"ios"``, ``"android"``, ``"web"`` or ``"all_and_web"``) overrides
-    the message's platform for this send; the API marks it deprecated. ``auto_create=True``
-    creates an empty transactional message when ``transactional_message_id`` is a string that
-    matches none.
+    ``auto_create=True`` creates an empty transactional message when
+    ``transactional_message_id`` is a string that matches none.
     """
 
     def __init__(
@@ -442,7 +439,6 @@ class SendPushRequest:
         custom_payload=None,
         device=None,
         sound=None,
-        platform=None,
         auto_create=None,
     ):
         self.transactional_message_id = transactional_message_id
@@ -463,7 +459,6 @@ class SendPushRequest:
         self.custom_payload = custom_payload
         self.device = device
         self.sound = sound
-        self.platform = platform
         self.auto_create = auto_create
 
     def _to_dict(self):
