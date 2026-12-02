@@ -424,9 +424,6 @@ class TestAPIClient(HTTPSTestCase):
             base | {"from": "+15550000000", "tracked": False, "auto_create": True},
         )
 
-        whatsapp = SendWhatsAppRequest(**base, _from="+15550000000")
-        self.assertEqual(whatsapp._to_dict(), base | {"from": "+15550000000"})
-
         inbox = SendInboxMessageRequest(**base, to="customer_2", auto_create=True)
         self.assertEqual(inbox._to_dict(), base | {"to": "customer_2", "auto_create": True})
 

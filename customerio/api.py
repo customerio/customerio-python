@@ -95,8 +95,6 @@ SMS_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP | {
 }
 
 WHATSAPP_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP | {
-    # from is a reserved keyword, so the object field is `_from`.
-    "_from": "from",
     "to": "to",
     "send_to_unsubscribed": "send_to_unsubscribed",
     "tracked": "tracked",
@@ -469,10 +467,10 @@ class SendPushRequest:
 class SendSMSRequest:
     """An object with all the options available for triggering a transactional SMS message.
 
-    ``_from`` (sent as ``from``) overrides the sender with a number or sender ID verified in
-    your Twilio account, ``tracked`` turns link tracking on or off for this send, and
-    ``auto_create=True`` creates an empty transactional message when
-    ``transactional_message_id`` is a string that matches none.
+    ``_from`` (sent as ``from``) overrides the sender with a phone number in E.164 format
+    verified in your Twilio account; a sender ID is rejected with a 400. ``tracked`` turns
+    link tracking on or off for this send, and ``auto_create=True`` creates an empty
+    transactional message when ``transactional_message_id`` is a string that matches none.
     """
 
     def __init__(
@@ -509,11 +507,7 @@ class SendSMSRequest:
 
 
 class SendWhatsAppRequest:
-    """An object with all the options available for triggering a transactional WhatsApp message.
-
-    ``_from`` (sent as ``from``) overrides the sender with a WhatsApp-approved sender in your
-    workspace.
-    """
+    """An object with all the options available for triggering a transactional WhatsApp message."""
 
     def __init__(
         self,
@@ -527,7 +521,6 @@ class SendWhatsAppRequest:
         message_data=None,
         send_at=None,
         language=None,
-        _from=None,
     ):
         self.transactional_message_id = transactional_message_id
         self.to = to
@@ -539,7 +532,6 @@ class SendWhatsAppRequest:
         self.message_data = message_data
         self.send_at = send_at
         self.language = language
-        self._from = _from
 
     def _to_dict(self):
         """Build a request payload from the object."""
