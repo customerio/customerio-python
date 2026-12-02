@@ -441,6 +441,95 @@ class TestAPIClient(HTTPSTestCase):
         ):
             self.assertEqual(request._to_dict(), base)
 
+    def test_list_broadcasts(self):
+        seen = self._expect_get("/v1/broadcasts")
+        self.assertEqual(self.client.list_broadcasts(), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_broadcast(self):
+        seen = self._expect_get("/v1/broadcasts/7")
+        self.assertEqual(self.client.get_broadcast(7), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_broadcast_actions(self):
+        seen = self._expect_get("/v1/broadcasts/7/actions")
+        self.assertEqual(self.client.get_broadcast_actions(7), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_broadcast_action(self):
+        seen = self._expect_get("/v1/broadcasts/7/actions/21")
+        self.assertEqual(self.client.get_broadcast_action(7, 21), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_broadcast_action_language(self):
+        seen = self._expect_get("/v1/broadcasts/7/actions/21/language/pt-BR")
+        self.assertEqual(self.client.get_broadcast_action_language(7, 21, "pt-BR"), {})
+
+        # An empty language selects the default language.
+        self._expect_get("/v1/broadcasts/7/actions/21/language/")
+        self.client.get_broadcast_action_language(7, 21, "")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_broadcast_action_metrics(self):
+        seen = self._expect_get("/v1/broadcasts/7/actions/21/metrics?period=weeks&steps=4")
+        self.client.get_broadcast_action_metrics(7, 21, period="weeks", steps=4)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_broadcast_action_metrics_links(self):
+        seen = self._expect_get("/v1/broadcasts/7/actions/21/metrics/links?period=days&steps=2")
+        self.client.get_broadcast_action_metrics_links(7, 21, period="days", steps=2)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_broadcast_messages(self):
+        seen = self._expect_get("/v1/broadcasts/7/messages")
+        self.client.get_broadcast_messages(7)
+
+        self._expect_get(
+            "/v1/broadcasts/7/messages?start=abc%3D&limit=10&metric=opened&state=sent&type=email"
+            "&start_ts=1700000000&end_ts=1700086400&get_tracked_responses=false"
+        )
+        self.client.get_broadcast_messages(
+            7,
+            start="abc=",
+            limit=10,
+            metric="opened",
+            state="sent",
+            type="email",
+            start_ts=1700000000,
+            end_ts=1700086400,
+            get_tracked_responses=False,
+        )
+        self.assertEqual(len(seen), 1)
+
+    def test_get_broadcast_metrics(self):
+        seen = self._expect_get("/v1/broadcasts/7/metrics?period=months&steps=3&type=push")
+        self.client.get_broadcast_metrics(7, period="months", steps=3, type="push")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_broadcast_metrics_links(self):
+        seen = self._expect_get("/v1/broadcasts/7/metrics/links?unique=true")
+        self.client.get_broadcast_metrics_links(7, unique=True)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_broadcast_triggers(self):
+        seen = self._expect_get("/v1/broadcasts/7/triggers")
+        self.assertEqual(self.client.get_broadcast_triggers(7), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_broadcast_methods_require_ids(self):
+        for broadcast_id in (None, ""):
+            with self.assertRaises(CustomerIOException):
+                self.client.get_broadcast(broadcast_id)
+            with self.assertRaises(CustomerIOException):
+                self.client.get_broadcast_messages(broadcast_id)
+
+        with self.assertRaises(CustomerIOException):
+            self.client.get_broadcast_action(7, None)
+        with self.assertRaises(CustomerIOException):
+            self.client.get_broadcast_action_metrics(7, "")
+        with self.assertRaises(CustomerIOException):
+            self.client.get_broadcast_action_language(7, 21, None)
+
 
 if __name__ == "__main__":
     unittest.main()
