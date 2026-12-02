@@ -389,9 +389,9 @@ To change a message's content, `update_transactional_message_content(transaction
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_transactional_messages()`.
 
-## Read broadcasts and their metrics
+## Read and update broadcasts
 
-You can look up your API-triggered broadcasts, their actions and their metrics using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the broadcast and of its actions. A `language` is a code like `"fr"`; an empty string means the default language.
+You can look up your API-triggered broadcasts, their actions and their metrics, and change their actions, using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the broadcast and of its actions. A `language` is a code like `"fr"`; an empty string means the default language.
 
 * `list_broadcasts()`: every API-triggered broadcast in the workspace.
 * `get_broadcast(broadcast_id)`: one broadcast.
@@ -420,6 +420,23 @@ print(metrics["metric"]["series"])
 page = client.get_broadcast_messages(broadcast["id"], limit=10, type="email")
 print(len(page["messages"]), page.get("next"))
 ```
+
+To change an action, `update_broadcast_action(broadcast_id, action_id, content)` and `update_broadcast_action_language(broadcast_id, action_id, language, content)` take a dict of the fields to change and return the updated action, `{"action": {...}}`. Only the fields you send change, and the broadcast's next sends use the updated action, so test it first.
+
+```python
+action = client.update_broadcast_action(
+    broadcast_id,
+    action_id,
+    {"subject": "Our spring sale starts today", "preheader_text": "Up to 30% off"},
+)["action"]
+
+client.update_broadcast_action_language(
+    broadcast_id, action_id, "fr", {"subject": "Les soldes de printemps commencent"}
+)
+```
+
+* A message action takes fields such as `subject`, `body`, `body_amp`, `preheader_text`, `recipient`, `from_id`, `reply_to_id` and `image_url`, a webhook action takes `url`, `method`, `headers` and `body`, and any action takes `sending_state` (`"automatic"`, `"draft"` or `"off"`).
+* Content made with Design Studio, other than SMS, is updated through the Design Studio API instead.
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_broadcasts()`.
 
