@@ -482,6 +482,32 @@ Only people who already exist get devices. Rows for unknown people are skipped, 
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.create_import(...)`.
 
+## Look up customers
+
+The `APIClient` reads people and their data with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Each call returns the API's JSON as a dict.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+people = client.get_customers_by_email("jane@example.com")["results"]
+
+found = client.search_customers({"and": [{"segment": {"id": 4}}]}, limit=100)
+for person in found["identifiers"]:
+    print(person["cio_id"], person["id"], person["email"])
+
+customer = client.get_customer_attributes("jane@example.com", id_type="email")["customer"]
+profiles = client.get_customers_attributes(["1", "2"])["customers"]
+```
+
+* For one person: `get_customer_attributes`, `get_customer_activities`, `get_customer_messages`, `get_customer_relationships`, `get_customer_segments`, `get_customer_subscription_preferences` and `get_customer_optouts`.
+* `id_type` says what kind of identifier you pass: `"id"`, `"email"`, `"phone"` or `"cio_id"`; without it, the value is read as an `id` (or a `cio_id`). `email` and `phone` work only when they are identifiers in your workspace. `get_customer_optouts` takes an `id` or `cio_id` only.
+* Paged calls (`search_customers`, `get_customer_activities`, `get_customer_messages`, `get_customer_relationships`) return `next`; pass it back as `start` for the next page.
+* `get_customers_attributes` takes up to 100 identifiers and leaves out people who don't exist.
+
+With the one key `Client`, the same calls are on `cio.api_client`.
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 
