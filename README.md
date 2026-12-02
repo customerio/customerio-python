@@ -551,6 +551,40 @@ client.delete_segment(segment_id)
 * `add_customers_to_segment` and `remove_customers_from_segment` take up to 1000 identifiers per call, all of the kind `id_type` names (`"id"` by default, `"email"`, `"cio_id"` or `"phone"`). The API doesn't check that the people exist and doesn't create profiles.
 * Only manual segments can be created, changed or deleted this way. `delete_segment` returns `None`; the API refuses to delete a segment that something still uses (see `get_segment_used_by`).
 
+## Export data
+
+Use the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys) to export people or deliveries to a CSV file. An export runs in the background: start it, poll `get_export` until its `status` is `"done"`, then ask `download_export` for a link to the file. Each call returns the API's JSON as a dict.
+
+```python
+import time
+
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+export = client.create_customers_export(
+    {"and": [{"segment": {"id": 3}}]}, attributes=["email", "plan"]
+)["export"]
+
+while export["status"] == "pending":
+    time.sleep(10)
+    export = client.get_export(export["id"])["export"]
+
+if export["status"] == "done":
+    print(client.download_export(export["id"])["url"])
+```
+
+* `create_customers_export(filters, attributes=None)` exports the people who match `filters`, built like the filter in `search_customers`. `attributes` adds columns.
+* `create_deliveries_export(...)` exports messages. It takes keyword arguments only: one of `newsletter_id`, `campaign_id`, `action_id`, `template_id` or `transactional_message_id` to pick the source (with several, only the first of `action_id`, `campaign_id`, `template_id`, `newsletter_id`, `transactional_message_id` counts), and `start`, `end`, `attributes`, `metric` and `drafts`. Without `start` it covers the last 6 months, or all of a one-time send; ranges over 1 year are refused.
+* `download_export` returns a link that expires after 15 minutes; it doesn't fetch the file.
+* `list_exports()` returns the recent exports, newest first.
+
+```python
+export = client.create_deliveries_export(campaign_id=46, metric="delivered", start=1717200000)["export"]
+```
+
+With the one key `Client`, the same calls are on `cio.api_client`.
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 
