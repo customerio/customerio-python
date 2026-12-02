@@ -485,7 +485,7 @@ class TestAPIClient(HTTPSTestCase):
         self.client.get_broadcast_messages(7)
 
         self._expect_get(
-            "/v1/broadcasts/7/messages?start=abc%3D&limit=10&metric=opened&state=sent&type=email"
+            "/v1/broadcasts/7/messages?start=abc%3D&limit=10&metric=opened&type=email"
             "&start_ts=1700000000&end_ts=1700086400&get_tracked_responses=false"
         )
         self.client.get_broadcast_messages(
@@ -493,7 +493,6 @@ class TestAPIClient(HTTPSTestCase):
             start="abc=",
             limit=10,
             metric="opened",
-            state="sent",
             type="email",
             start_ts=1700000000,
             end_ts=1700086400,

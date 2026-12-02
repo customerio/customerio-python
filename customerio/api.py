@@ -391,7 +391,6 @@ class APIClient(ClientBase):
         start=None,
         limit=None,
         metric=None,
-        state=None,
         type=None,
         start_ts=None,
         end_ts=None,
@@ -400,8 +399,8 @@ class APIClient(ClientBase):
         """Return the deliveries (individual messages) sent by a broadcast.
 
         All filters are optional. ``start`` is the ``next`` cursor from a previous page,
-        ``metric`` (such as ``"delivered"``), ``state`` (such as ``"sent"``) and ``type``
-        (a channel such as ``"email"``) filter the deliveries, ``start_ts`` and ``end_ts``
+        ``metric`` (such as ``"delivered"``) and ``type`` (a channel such as
+        ``"email"``) filter the deliveries, ``start_ts`` and ``end_ts``
         are Unix timestamps, and ``get_tracked_responses=True`` adds in-app survey
         responses to each delivery.
         """
@@ -410,7 +409,6 @@ class APIClient(ClientBase):
                 "start": start,
                 "limit": limit,
                 "metric": metric,
-                "state": state,
                 "type": type,
                 "start_ts": start_ts,
                 "end_ts": end_ts,
