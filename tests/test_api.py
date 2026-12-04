@@ -774,6 +774,69 @@ class TestAPIClient(HTTPSTestCase):
                     method(segment_id)
         self.assertEqual(requests_seen, [])
 
+    def test_create_segment(self):
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/segments",
+                    "body": {"segment": {"name": "VIPs", "description": "Top buyers"}},
+                },
+            )
+        )
+        self.assertEqual(self.client.create_segment("VIPs", description="Top buyers"), {})
+
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/segments",
+                    "body": {"segment": {"name": "VIPs"}},
+                },
+            )
+        )
+        self.assertEqual(self.client.create_segment("VIPs"), {})
+
+    def test_create_segment_requires_name(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for name in (None, "", 5):
+            with self.assertRaises(CustomerIOException):
+                self.client.create_segment(name)
+        self.assertEqual(requests_seen, [])
+
+    def test_delete_segment(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "DELETE")
+            self.assertIsNone(request.body)
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            self.assertTrue(
+                request.url.endswith("/v1/segments/4"),
+                f"url: {request.url} expected suffix: /v1/segments/4",
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertIsNone(self.client.delete_segment(4))
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_delete_segment_requires_id(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for segment_id in (None, ""):
+            with self.assertRaises(CustomerIOException):
+                self.client.delete_segment(segment_id)
+        self.assertEqual(requests_seen, [])
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},

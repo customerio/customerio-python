@@ -514,7 +514,7 @@ client.update_customer_optouts("1", [{"from": "+15551234567", "optout": True, "c
 
 With the one key `Client`, the same calls are on `cio.api_client`.
 
-## Look up segments
+## Look up and manage segments
 
 The `APIClient` also reads segments by their numeric id. Each call returns the API's JSON as a dict.
 
@@ -536,6 +536,20 @@ while True:
 
 * `get_segment_membership` returns up to `limit` people per page (1000 by default, at most 30000) and a `next` cursor, empty on the last page.
 * `get_segment_used_by` lists the ids of the automations (`campaigns`) and one-time sends (`sent_newsletters`, `draft_newsletters`) that use the segment.
+
+Create and delete manual segments with the `APIClient`, and add or remove people with the Track client (`CustomerIO`, or `cio.track_client` on the one key `Client`):
+
+```python
+segment_id = client.create_segment("VIPs", description="Top buyers")["segment"]["id"]
+
+cio.add_customers_to_segment(segment_id, ["1", "2"])
+cio.remove_customers_from_segment(segment_id, ["jane@example.com"], id_type="email")
+
+client.delete_segment(segment_id)
+```
+
+* `add_customers_to_segment` and `remove_customers_from_segment` take up to 1000 identifiers per call, all of the kind `id_type` names (`"id"` by default, `"email"`, `"cio_id"` or `"phone"`). The API doesn't check that the people exist and doesn't create profiles.
+* Only manual segments can be created, changed or deleted this way. `delete_segment` returns `None`; the API refuses to delete a segment that something still uses (see `get_segment_used_by`).
 
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
