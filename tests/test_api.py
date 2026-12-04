@@ -580,6 +580,158 @@ class TestAPIClient(HTTPSTestCase):
         with self.assertRaises(CustomerIOException):
             self.client.update_broadcast_action_language(7, 21, "fr", None)
 
+    def test_get_customers_by_email(self):
+        seen = self._expect_get("/v1/customers?email=jane%2Bnews%40example.com")
+        self.assertEqual(self.client.get_customers_by_email("jane+news@example.com"), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_search_customers(self):
+        search = {"and": [{"segment": {"id": 4}}]}
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/customers",
+                    "body": {"filter": search},
+                },
+            )
+        )
+        self.assertEqual(self.client.search_customers(search), {})
+
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/customers?start=MDox&limit=100",
+                    "body": {"filter": search},
+                },
+            )
+        )
+        self.client.search_customers(search, start="MDox", limit=100)
+
+    def test_get_customers_attributes(self):
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/customers/attributes",
+                    "body": {"ids": ["1", "2"]},
+                },
+            )
+        )
+        self.assertEqual(self.client.get_customers_attributes(["1", 2]), {})
+
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/customers/attributes?id_type=email",
+                    "body": {"ids": ["jane@example.com"]},
+                },
+            )
+        )
+        self.client.get_customers_attributes(["jane@example.com"], id_type="email")
+
+    def test_get_customer_attributes(self):
+        seen = self._expect_get("/v1/customers/a%2Fb/attributes")
+        self.assertEqual(self.client.get_customer_attributes("a/b"), {})
+
+        self._expect_get("/v1/customers/jane%40example.com/attributes?id_type=email")
+        self.client.get_customer_attributes("jane@example.com", id_type="email")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_customer_activities(self):
+        seen = self._expect_get("/v1/customers/5/activities")
+        self.assertEqual(self.client.get_customer_activities(5), {})
+
+        self._expect_get(
+            "/v1/customers/5/activities?id_type=cio_id&start=12&limit=20&type=event&name=purchase"
+        )
+        self.client.get_customer_activities(
+            5, id_type="cio_id", start="12", limit=20, type="event", name="purchase"
+        )
+        self.assertEqual(len(seen), 1)
+
+    def test_get_customer_messages(self):
+        seen = self._expect_get("/v1/customers/5/messages")
+        self.assertEqual(self.client.get_customer_messages(5), {})
+
+        self._expect_get(
+            "/v1/customers/5/messages?id_type=id&start=abc%3D&limit=10"
+            "&start_ts=1700000000&end_ts=1700086400"
+        )
+        self.client.get_customer_messages(
+            5, id_type="id", start="abc=", limit=10, start_ts=1700000000, end_ts=1700086400
+        )
+        self.assertEqual(len(seen), 1)
+
+    def test_get_customer_relationships(self):
+        seen = self._expect_get("/v1/customers/5/relationships")
+        self.assertEqual(self.client.get_customer_relationships(5), {})
+
+        self._expect_get("/v1/customers/5/relationships?id_type=email&start=MToy&limit=5")
+        self.client.get_customer_relationships(5, id_type="email", start="MToy", limit=5)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_customer_segments(self):
+        seen = self._expect_get("/v1/customers/5/segments")
+        self.assertEqual(self.client.get_customer_segments(5), {})
+
+        self._expect_get("/v1/customers/5/segments?id_type=cio_id")
+        self.client.get_customer_segments(5, id_type="cio_id")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_customer_subscription_preferences(self):
+        seen = self._expect_get("/v1/customers/5/subscription_preferences")
+        self.assertEqual(self.client.get_customer_subscription_preferences(5), {})
+
+        self._expect_get("/v1/customers/5/subscription_preferences?id_type=id&language=pt-BR")
+        self.client.get_customer_subscription_preferences(5, id_type="id", language="pt-BR")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_customer_optouts(self):
+        seen = self._expect_get("/v1/customers/5/optouts")
+        self.assertEqual(self.client.get_customer_optouts(5), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_customer_methods_require_ids(self):
+        for customer_id in (None, ""):
+            for method in (
+                self.client.get_customer_attributes,
+                self.client.get_customer_activities,
+                self.client.get_customer_messages,
+                self.client.get_customer_relationships,
+                self.client.get_customer_segments,
+                self.client.get_customer_subscription_preferences,
+                self.client.get_customer_optouts,
+            ):
+                with self.assertRaises(CustomerIOException):
+                    method(customer_id)
+
+        for email in (None, ""):
+            with self.assertRaises(CustomerIOException):
+                self.client.get_customers_by_email(email)
+        for search in (None, {}, "segment"):
+            with self.assertRaises(CustomerIOException):
+                self.client.search_customers(search)
+        for ids in (None, [], "1"):
+            with self.assertRaises(CustomerIOException):
+                self.client.get_customers_attributes(ids)
+        with self.assertRaises(CustomerIOException):
+            self.client.get_customers_attributes([{"id": "1"}])
+
 
 if __name__ == "__main__":
     unittest.main()

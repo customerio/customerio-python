@@ -499,6 +499,150 @@ class APIClient(ClientBase):
         language_segment = quote(str(language), safe="")
         return f"{self._broadcast_action_url(broadcast_id, action_id)}/language/{language_segment}"
 
+    def get_customers_by_email(self, email):
+        """Return the people in the workspace with this email address.
+
+        The response is ``{"results": [...]}``, one entry per person with their ``id``,
+        ``email`` and ``cio_id``. The email is URL-encoded for you.
+        """
+        if not isinstance(email, str) or email == "":
+            raise CustomerIOException("email is required")
+        url = self.url + "/v1/customers" + _query_string({"email": email})
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def search_customers(self, filter, start=None, limit=None):
+        """Return the people who match a filter, a page at a time.
+
+        ``filter`` is a dict built from ``segment`` and ``attribute`` conditions,
+        combined with ``and``, ``or`` and ``not``, for example
+        ``{"and": [{"segment": {"id": 4}}]}``. The response is
+        ``{"identifiers": [...], "ids": [...], "next": "..."}``; prefer ``identifiers``,
+        since ``ids`` is an empty string for people without an ``id``. ``start`` is the
+        ``next`` cursor from a previous page and ``limit`` is the page size (the API
+        defaults to 50 and allows up to 1000). Both are optional.
+        """
+        if not isinstance(filter, dict) or not filter:
+            raise CustomerIOException("filter is required")
+        query = _query_string({"start": start, "limit": limit})
+        resp = self.send_request("POST", self.url + "/v1/customers" + query, {"filter": filter})
+        return resp.json()
+
+    def get_customers_attributes(self, ids, id_type=None):
+        """Return the attributes and devices of up to 100 people in one request.
+
+        ``ids`` is a list of identifiers, all of the kind ``id_type`` names (see
+        :meth:`get_customer_attributes`). The response is ``{"customers": [...]}``; people
+        who don't exist are left out.
+        """
+        if not isinstance(ids, list) or not ids:
+            raise CustomerIOException("ids must be a non-empty list")
+        query = _query_string({"id_type": id_type})
+        url = self.url + "/v1/customers/attributes" + query
+        resp = self.send_request("POST", url, {"ids": self._stringify_list(ids)})
+        return resp.json()
+
+    def get_customer_attributes(self, customer_id, id_type=None):
+        """Return a person's attributes, devices and identifiers (``{"customer": {...}}``).
+
+        ``id_type`` says what kind of identifier ``customer_id`` is: ``"id"``,
+        ``"email"``, ``"phone"`` or ``"cio_id"``. It is optional; without it the API
+        treats ``customer_id`` as an ``id`` (or a ``cio_id``). ``email`` and ``phone``
+        work only when they are enabled as identifiers in your workspace.
+        """
+        query = _query_string({"id_type": id_type})
+        resp = self.send_request("GET", self._customer_url(customer_id) + "/attributes" + query)
+        return resp.json()
+
+    def get_customer_activities(
+        self, customer_id, id_type=None, start=None, limit=None, type=None, name=None
+    ):
+        """Return a person's activities, such as events, attribute changes and messages.
+
+        The response is ``{"activities": [...], "next": "..."}``. All filters are
+        optional: ``id_type`` works as in :meth:`get_customer_attributes`, ``start`` is
+        the ``next`` cursor from a previous page, ``limit`` is the page size (the API
+        defaults to 10 and allows up to 100), ``type`` is an activity type such as
+        ``"event"`` or ``"attribute_change"``, and ``name`` is the event or attribute
+        name to match (the API accepts it only together with ``type``).
+        """
+        query = _query_string(
+            {"id_type": id_type, "start": start, "limit": limit, "type": type, "name": name}
+        )
+        resp = self.send_request("GET", self._customer_url(customer_id) + "/activities" + query)
+        return resp.json()
+
+    def get_customer_messages(
+        self, customer_id, id_type=None, start=None, limit=None, start_ts=None, end_ts=None
+    ):
+        """Return the deliveries (messages) sent to a person.
+
+        The response is ``{"messages": [...], "next": "..."}``. All filters are
+        optional: ``id_type`` works as in :meth:`get_customer_attributes`, ``start`` is
+        the ``next`` cursor from a previous page, ``limit`` is the page size (the API
+        defaults to 50 and allows up to 1000), and ``start_ts`` and ``end_ts`` are Unix
+        timestamps.
+        """
+        query = _query_string(
+            {
+                "id_type": id_type,
+                "start": start,
+                "limit": limit,
+                "start_ts": start_ts,
+                "end_ts": end_ts,
+            }
+        )
+        resp = self.send_request("GET", self._customer_url(customer_id) + "/messages" + query)
+        return resp.json()
+
+    def get_customer_relationships(self, customer_id, id_type=None, start=None, limit=None):
+        """Return the objects a person is related to.
+
+        The response is ``{"cio_relationships": [...], "next": "..."}``. All filters are
+        optional: ``id_type`` works as in :meth:`get_customer_attributes`, ``start`` is
+        the ``next`` cursor from a previous page, and ``limit`` is the page size (the API
+        defaults to 50 and allows up to 1000).
+        """
+        query = _query_string({"id_type": id_type, "start": start, "limit": limit})
+        url = self._customer_url(customer_id) + "/relationships" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_customer_segments(self, customer_id, id_type=None):
+        """Return the segments a person belongs to (``{"segments": [...]}``).
+
+        ``id_type`` works as in :meth:`get_customer_attributes`.
+        """
+        query = _query_string({"id_type": id_type})
+        resp = self.send_request("GET", self._customer_url(customer_id) + "/segments" + query)
+        return resp.json()
+
+    def get_customer_subscription_preferences(self, customer_id, id_type=None, language=None):
+        """Return a person's subscription preferences (``{"customer": {...}}``).
+
+        The response holds the person's topic choices plus the subscription center's
+        header, topic names and descriptions. ``id_type`` works as in
+        :meth:`get_customer_attributes`, and ``language`` is a language tag such as
+        ``"fr"`` to translate the text into. Both are optional.
+        """
+        query = _query_string({"id_type": id_type, "language": language})
+        url = self._customer_url(customer_id) + "/subscription_preferences" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_customer_optouts(self, customer_id):
+        """Return the senders and channels a person has opted out of.
+
+        ``customer_id`` is the person's ``id`` or ``cio_id``. The response is
+        ``{"optouts": [{"from": ..., "channel": ...}, ...]}``; an entry means the person
+        is opted out of that sender on that channel (``"sms"`` or ``"whatsapp"``).
+        """
+        resp = self.send_request("GET", self._customer_url(customer_id) + "/optouts")
+        return resp.json()
+
+    def _customer_url(self, customer_id):
+        return f"{self.url}/v1/customers/{_path_segment('customer_id', customer_id)}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
