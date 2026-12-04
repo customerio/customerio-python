@@ -395,7 +395,7 @@ You can look up your API-triggered broadcasts, their actions and their metrics u
 
 * `list_broadcasts()`: every API-triggered broadcast in the workspace.
 * `get_broadcast(broadcast_id)`: one broadcast.
-* `get_broadcast_triggers(broadcast_id, ...)`: the times the broadcast was triggered, newest first, 10 at a time. It takes `limit` and `start`, a trigger id: only older triggers are returned, so pass the last id of the previous page.
+* `get_broadcast_triggers(broadcast_id, ...)`: the times the broadcast was triggered, newest first, 10 at a time. It takes `limit` and `start`, a trigger id: only older triggers are returned, so pass the last id of the previous page. Stop when a page is empty or its last id is 1: `start=1` reads as no `start` and returns the newest triggers again.
 * `get_broadcast_actions(broadcast_id, ...)`: the broadcast's actions (messages and other steps), 10 at a time. It takes `start` (the `next` cursor from the previous page), `limit` and `sort` (`"asc"`, the default, or `"desc"`).
 * `get_broadcast_action(broadcast_id, action_id)`: one action.
 * `get_broadcast_action_language(broadcast_id, action_id, language)`: an action's translation in one language.

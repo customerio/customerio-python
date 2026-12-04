@@ -453,7 +453,9 @@ class APIClient(ClientBase):
 
         Both filters are optional: ``limit`` is the page size (the API defaults to 10),
         and ``start`` is a trigger id; the page holds the triggers older than it. To read
-        the next page, pass the id of the last trigger on the current one.
+        the next page, pass the id of the last trigger on the current one. Stop when a page
+        is empty or its last trigger has id 1: the API reads ``start=1`` as no ``start`` and
+        returns the newest triggers again, so following it would loop forever.
         """
         query = _query_string({"start": start, "limit": limit})
         resp = self.send_request("GET", self._broadcast_url(broadcast_id) + "/triggers" + query)
