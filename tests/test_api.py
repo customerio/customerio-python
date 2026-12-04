@@ -524,6 +524,40 @@ class TestAPIClient(HTTPSTestCase):
         self.client.get_broadcast_triggers(7, start=42, limit=5)
         self.assertEqual(len(seen), 1)
 
+    def test_update_broadcast_action(self):
+        content = {"subject": "Welcome", "body": "<p>Hello</p>", "sending_state": "draft"}
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "PUT",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/broadcasts/7/actions/21",
+                    "body": content,
+                },
+            )
+        )
+
+        self.assertEqual(self.client.update_broadcast_action(7, 21, content), {})
+
+    def test_update_broadcast_action_language(self):
+        content = {"subject": "Bienvenue"}
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "PUT",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/broadcasts/7/actions/21/language/pt-BR",
+                    "body": content,
+                },
+            )
+        )
+
+        self.assertEqual(self.client.update_broadcast_action_language(7, 21, "pt-BR", content), {})
+
     def test_broadcast_methods_require_ids(self):
         for broadcast_id in (None, ""):
             with self.assertRaises(CustomerIOException):
@@ -537,6 +571,14 @@ class TestAPIClient(HTTPSTestCase):
             self.client.get_broadcast_action_metrics(7, "")
         with self.assertRaises(CustomerIOException):
             self.client.get_broadcast_action_language(7, 21, None)
+        with self.assertRaises(CustomerIOException):
+            self.client.update_broadcast_action(7, "", {"body": "x"})
+        with self.assertRaises(CustomerIOException):
+            self.client.update_broadcast_action(7, 21, "body")
+        with self.assertRaises(CustomerIOException):
+            self.client.update_broadcast_action_language(7, 21, None, {"body": "x"})
+        with self.assertRaises(CustomerIOException):
+            self.client.update_broadcast_action_language(7, 21, "fr", None)
 
 
 if __name__ == "__main__":

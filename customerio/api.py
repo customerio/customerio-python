@@ -360,10 +360,7 @@ class APIClient(ClientBase):
         ``language`` is a language tag such as ``"fr"``. An empty string selects the
         default language.
         """
-        if language is None:
-            raise CustomerIOException("language is required")
-        language_segment = quote(str(language), safe="")
-        url = f"{self._broadcast_action_url(broadcast_id, action_id)}/language/{language_segment}"
+        url = self._broadcast_action_language_url(broadcast_id, action_id, language)
         resp = self.send_request("GET", url)
         return resp.json()
 
@@ -461,12 +458,46 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", self._broadcast_url(broadcast_id) + "/triggers" + query)
         return resp.json()
 
+    def update_broadcast_action(self, broadcast_id, action_id, content):
+        """Change the content of a broadcast action and return it (``{"action": {...}}``).
+
+        ``content`` is a dict of the fields to change, such as ``subject``, ``body``,
+        ``preheader_text`` or ``sending_state`` (``"automatic"``, ``"draft"`` or
+        ``"off"``); a webhook action also takes ``url``, ``method`` and ``headers``. Only
+        the fields you send change. Content made with Design Studio, other than SMS, is
+        managed through the Design Studio API instead. The broadcast's next sends use the
+        new content, so test it first.
+        """
+        if not isinstance(content, dict):
+            raise CustomerIOException("content must be a dict")
+        url = self._broadcast_action_url(broadcast_id, action_id)
+        resp = self.send_request("PUT", url, content)
+        return resp.json()
+
+    def update_broadcast_action_language(self, broadcast_id, action_id, language, content):
+        """Change the translation of a broadcast action for a language and return it.
+
+        ``language`` works as in :meth:`get_broadcast_action_language` and ``content``
+        as in :meth:`update_broadcast_action`. Only the fields you send change.
+        """
+        if not isinstance(content, dict):
+            raise CustomerIOException("content must be a dict")
+        url = self._broadcast_action_language_url(broadcast_id, action_id, language)
+        resp = self.send_request("PUT", url, content)
+        return resp.json()
+
     def _broadcast_url(self, broadcast_id):
         return f"{self.url}/v1/broadcasts/{_path_segment('broadcast_id', broadcast_id)}"
 
     def _broadcast_action_url(self, broadcast_id, action_id):
         action = _path_segment("action_id", action_id)
         return f"{self._broadcast_url(broadcast_id)}/actions/{action}"
+
+    def _broadcast_action_language_url(self, broadcast_id, action_id, language):
+        if language is None:
+            raise CustomerIOException("language is required")
+        language_segment = quote(str(language), safe="")
+        return f"{self._broadcast_action_url(broadcast_id, action_id)}/language/{language_segment}"
 
     def _build_session(self):
         session = super()._build_session()
