@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.6.0](https://github.com/customerio/customerio-python/compare/v3.5.0...v3.6.0) (2026-12-04)
+
+
+### Features
+
+* **api:** add broadcast action updates ([#151](https://github.com/customerio/customerio-python/issues/151)) ([b49e042](https://github.com/customerio/customerio-python/commit/b49e042a989d0350f106c364d2974821ffc90ad8))
+* **api:** add broadcast read endpoints ([#150](https://github.com/customerio/customerio-python/issues/150)) ([1bf07c0](https://github.com/customerio/customerio-python/commit/1bf07c0f59a9124b2c54e7ad77b1be5317208a2a))
+
 ## [3.5.0](https://github.com/customerio/customerio-python/compare/v3.4.0...v3.5.0) (2026-12-04)
 
 
