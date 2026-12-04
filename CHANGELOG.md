@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.5.0](https://github.com/customerio/customerio-python/compare/v3.4.0...v3.5.0) (2026-12-04)
+
+
+### Features
+
+* **api:** add transactional message endpoints and send request fields ([#149](https://github.com/customerio/customerio-python/issues/149)) ([7ace1c4](https://github.com/customerio/customerio-python/commit/7ace1c4c06fc31264d5535c3989c2f24b75abd39))
+
 ## [3.4.0](https://github.com/customerio/customerio-python/compare/v3.3.0...v3.4.0) (2026-12-01)
 
 
