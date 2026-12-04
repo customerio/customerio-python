@@ -739,6 +739,106 @@ class APIClient(ClientBase):
     def _segment_url(self, segment_id):
         return f"{self.url}/v1/segments/{_path_segment('segment_id', segment_id)}"
 
+    def list_exports(self):
+        """Return the recent exports in the workspace (``{"exports": [...]}``), newest first.
+
+        Each export has its ``id``, ``type`` (such as ``"customers"`` or
+        ``"deliveries"``), ``status`` (``"pending"``, ``"done"`` or ``"failed"``) and
+        row ``total``. ``exports`` is ``None`` when there are none.
+        """
+        resp = self.send_request("GET", self.url + "/v1/exports")
+        return resp.json()
+
+    def get_export(self, export_id):
+        """Return the export with the given numeric id (``{"export": {...}}``).
+
+        Its ``status`` is ``"done"`` once the file is ready for
+        :meth:`download_export`.
+        """
+        resp = self.send_request("GET", self._export_url(export_id))
+        return resp.json()
+
+    def download_export(self, export_id):
+        """Return a signed link to an export's file (``{"url": "..."}``).
+
+        The link expires after 15 minutes, so fetch the file soon after; this call
+        doesn't download it. The API answers 404 while the export isn't ready and
+        410 once it has expired.
+        """
+        resp = self.send_request("GET", self._export_url(export_id) + "/download")
+        return resp.json()
+
+    def create_customers_export(self, filters, attributes=None):
+        """Start an export of the people who match a filter and return it.
+
+        ``filters`` is a dict built from ``segment`` and ``attribute`` conditions,
+        combined with ``and``, ``or`` and ``not``, as in :meth:`search_customers`.
+        ``attributes`` is an optional list of attribute names to add as columns. The
+        response is ``{"export": {...}}``; the export runs in the background, so poll
+        :meth:`get_export` with its ``id`` until its ``status`` is ``"done"``.
+        """
+        if not isinstance(filters, dict) or not filters:
+            raise CustomerIOException("filters is required")
+        body = {"filters": filters}
+        if attributes is not None:
+            body["attributes"] = attributes
+        resp = self.send_request("POST", self.url + "/v1/exports/customers", body)
+        return resp.json()
+
+    def create_deliveries_export(
+        self,
+        *,
+        newsletter_id=None,
+        campaign_id=None,
+        action_id=None,
+        template_id=None,
+        transactional_message_id=None,
+        start=None,
+        end=None,
+        attributes=None,
+        metric=None,
+        drafts=None,
+    ):
+        """Start an export of deliveries (individual messages) and return it.
+
+        All arguments are optional keywords, left out of the request when ``None``.
+        The ids pick what to export from: a one-time send (``newsletter_id``), an
+        automation (``campaign_id``), one action (``action_id``), one message template
+        (``template_id``) or a transactional message (``transactional_message_id``).
+        Send one; if you send several, only the first of ``action_id``,
+        ``campaign_id``, ``template_id``, ``newsletter_id`` and
+        ``transactional_message_id`` counts. With none, the export holds every
+        delivery in the workspace for the time range.
+
+        ``start`` and ``end`` are Unix timestamps of when deliveries were created.
+        Without ``start``, the export covers the last 6 months, or every delivery of a
+        one-time send; the API refuses a range longer than 1 year. ``attributes`` is
+        a list of person attribute names to add as columns, ``metric`` keeps only
+        deliveries with that metric (such as ``"delivered"`` or ``"clicked"``), and
+        ``drafts=True`` exports drafts (messages not sent yet) instead of sent ones.
+
+        The response is ``{"export": {...}}``; poll :meth:`get_export` with its
+        ``id`` until its ``status`` is ``"done"``.
+        """
+        fields = {
+            "newsletter_id": newsletter_id,
+            "campaign_id": campaign_id,
+            "action_id": action_id,
+            "template_id": template_id,
+            "transactional_message_id": transactional_message_id,
+            "start": start,
+            "end": end,
+            "attributes": attributes,
+            "metric": metric,
+            "drafts": drafts,
+        }
+        body = {name: value for name, value in fields.items() if value is not None}
+        resp = self.send_request("POST", self.url + "/v1/exports/deliveries", body)
+        return resp.json()
+
+    def _export_url(self, export_id):
+        return f"{self.url}/v1/exports/{_path_segment('export_id', export_id)}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
