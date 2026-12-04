@@ -732,6 +732,51 @@ class TestAPIClient(HTTPSTestCase):
         with self.assertRaises(CustomerIOException):
             self.client.get_customers_attributes([{"id": "1"}])
 
+    def test_update_customer_optouts(self):
+        optouts = [
+            {"from": "+15551234567", "optout": True, "channel": "sms"},
+            {"from": "+15557654321", "optout": False},
+        ]
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "PUT",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/customers/a%2Fb/optouts",
+                    "body": {"optouts": optouts},
+                },
+            )
+            self.assertEqual(resp.status_code, 204)
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertIsNone(self.client.update_customer_optouts("a/b", optouts))
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_update_customer_optouts_error_status(self):
+        with self.assertRaises(CustomerIOException) as ctx:
+            self.client.update_customer_optouts(
+                "missing", [{"from": "+15551234567", "optout": True}]
+            )
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_update_customer_optouts_requires_args(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        entry = {"from": "+15551234567", "optout": True}
+
+        for customer_id in (None, ""):
+            with self.assertRaises(CustomerIOException):
+                self.client.update_customer_optouts(customer_id, [entry])
+        for optouts in (None, [], entry):
+            with self.assertRaises(CustomerIOException):
+                self.client.update_customer_optouts(5, optouts)
+        self.assertEqual(requests_seen, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -506,6 +506,12 @@ profiles = client.get_customers_attributes(["1", "2"])["customers"]
 * Paged calls (`search_customers`, `get_customer_activities`, `get_customer_messages`, `get_customer_relationships`) return `next`; pass it back as `start` for the next page.
 * `get_customers_attributes` takes up to 100 identifiers and leaves out people who don't exist.
 
+To opt a person out of a sender, or back in, pass one entry per sender and channel to `update_customer_optouts`. `channel` is `"sms"` (the default) or `"whatsapp"`. It returns `None`, and the change shows up in `get_customer_optouts` a moment later.
+
+```python
+client.update_customer_optouts("1", [{"from": "+15551234567", "optout": True, "channel": "sms"}])
+```
+
 With the one key `Client`, the same calls are on `cio.api_client`.
 
 ## Notes

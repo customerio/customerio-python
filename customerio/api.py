@@ -640,6 +640,28 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", self._customer_url(customer_id) + "/optouts")
         return resp.json()
 
+    def update_customer_optouts(self, customer_id, optouts):
+        """Opt a person out of, or back in to, specific senders and channels.
+
+        ``customer_id`` is the person's ``id`` or ``cio_id``. ``optouts`` is a non-empty
+        list with one dict per sender and channel, sent as ``{"optouts": [...]}``:
+
+        * ``from``: the sender, as :meth:`get_customer_optouts` reports it, for example
+          a sender phone number such as ``"+15551234567"``.
+        * ``optout``: ``True`` opts the person out of the sender, ``False`` opts them
+          back in.
+        * ``channel``: ``"sms"`` or ``"whatsapp"``; optional, the API defaults to
+          ``"sms"``.
+
+        The API checks each entry and answers 400 for a blank ``from`` or an unknown
+        ``channel``. It processes the change asynchronously, so a read right after may
+        not show it yet. Returns ``None``: the API answers 204 No Content.
+        """
+        url = self._customer_url(customer_id) + "/optouts"
+        if not isinstance(optouts, list) or not optouts:
+            raise CustomerIOException("optouts must be a non-empty list")
+        self.send_request("PUT", url, {"optouts": optouts})
+
     def _customer_url(self, customer_id):
         return f"{self.url}/v1/customers/{_path_segment('customer_id', customer_id)}"
 
