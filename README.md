@@ -586,6 +586,32 @@ export = response["export"]
 
 With the one key `Client`, the same calls are on `cio.api_client`.
 
+## Read objects
+
+The `APIClient` also reads objects, such as companies or accounts, with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Each call returns the API's JSON as a dict. Object type ids are integers passed as strings; `list_object_types` gives you them.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+types = client.list_object_types()["types"]
+type_id = types[0]["id"]
+
+condition = {"field": "name", "operator": "exists", "type_id": type_id}
+found = client.find_objects(type_id, {"object_attribute": condition}, limit=100)
+for object_id in found["ids"]:
+    attributes = client.get_object_attributes(type_id, object_id)["object"]["attributes"]
+
+people = client.get_object_relationships(type_id, "acme")["cio_relationships"]
+```
+
+* `find_objects(object_type_id, filter)` takes `object_attribute` conditions combined with `and`, `or` and `not`; each condition needs a `type_id` matching `object_type_id`. It only reads, and returns `identifiers` (`object_id` and `cio_object_id`), `ids` and `next`.
+* `id_type` on `get_object_attributes` and `get_object_relationships` says what kind of identifier you pass: `"object_id"` (the default) or `"cio_object_id"`.
+* Paged calls (`find_objects`, `get_object_relationships`) return `next`, empty on the last page; pass it back as `start` for the next page. Pages hold 50 entries by default and up to 1000 with `limit`.
+
+With the one key `Client`, the same calls are on `cio.api_client`.
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 

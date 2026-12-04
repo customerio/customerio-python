@@ -839,6 +839,78 @@ class APIClient(ClientBase):
     def _export_url(self, export_id):
         return f"{self.url}/v1/exports/{_path_segment('export_id', export_id)}"
 
+    def list_object_types(self):
+        """Return the object types in the workspace (``{"types": [...]}``).
+
+        Each type has its ``id`` (an integer passed as a string; it is the
+        ``object_type_id`` the other object calls take), ``name``, ``singular_name``,
+        ``slug``, ``singular_slug``, ``enabled`` and ``icon``. Deleted types are left out.
+        """
+        resp = self.send_request("GET", self.url + "/v1/object_types")
+        return resp.json()
+
+    def find_objects(self, object_type_id, filter, start=None, limit=None):
+        """Return the objects of one type that match a filter, a page at a time.
+
+        ``object_type_id`` is a type's ``id`` from :meth:`list_object_types`; it is sent
+        as a string, as the API requires. ``filter`` is a dict built from
+        ``object_attribute`` conditions, combined with ``and``, ``or`` and ``not``,
+        for example
+        ``{"object_attribute": {"field": "name", "operator": "exists", "type_id": "1"}}``;
+        each ``object_attribute`` needs a ``type_id`` matching ``object_type_id``.
+
+        The response is ``{"identifiers": [...], "ids": [...], "next": "..."}``: each
+        identifier holds the object's ``object_id`` and ``cio_object_id``, and ``ids``
+        holds the ``object_id`` values alone. ``start`` is the ``next`` cursor from a
+        previous page (``next`` is empty on the last page) and ``limit`` is the page size
+        (the API defaults to 50 and allows up to 1000). Both are optional. An object can
+        show up on more than one page, and a type that doesn't exist returns empty
+        lists. This call only reads; it changes no objects.
+        """
+        if object_type_id is None or object_type_id == "":
+            raise CustomerIOException("object_type_id is required")
+        if not isinstance(filter, dict) or not filter:
+            raise CustomerIOException("filter is required")
+        query = _query_string({"start": start, "limit": limit})
+        body = {"object_type_id": str(object_type_id), "filter": filter}
+        resp = self.send_request("POST", self.url + "/v1/objects" + query, body)
+        return resp.json()
+
+    def get_object_attributes(self, object_type_id, object_id, id_type=None):
+        """Return an object's attributes and identifiers (``{"object": {...}}``).
+
+        ``object_type_id`` is a type's ``id`` from :meth:`list_object_types`.
+        ``id_type`` says what kind of identifier ``object_id`` is: ``"object_id"`` (the
+        id you gave the object; the API's default) or ``"cio_object_id"`` (the id
+        Customer.io assigned). It is optional. The object holds ``attributes``,
+        ``timestamps`` (when each attribute was set, as Unix timestamps),
+        ``identifiers`` and ``object_type_id``.
+        """
+        query = _query_string({"id_type": id_type})
+        url = self._object_url(object_type_id, object_id) + "/attributes" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_object_relationships(
+        self, object_type_id, object_id, id_type=None, start=None, limit=None
+    ):
+        """Return the people related to an object, a page at a time.
+
+        The response is ``{"cio_relationships": [...], "next": "..."}``, each entry
+        holding a person's ``identifiers``. All filters are optional: ``id_type`` works
+        as in :meth:`get_object_attributes`, ``start`` is the ``next`` cursor from a
+        previous page (``next`` is empty on the last page), and ``limit`` is the page
+        size (the API defaults to 50 and allows up to 1000).
+        """
+        query = _query_string({"id_type": id_type, "start": start, "limit": limit})
+        url = self._object_url(object_type_id, object_id) + "/relationships" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def _object_url(self, object_type_id, object_id):
+        object_type = _path_segment("object_type_id", object_type_id)
+        return f"{self.url}/v1/objects/{object_type}/{_path_segment('object_id', object_id)}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
