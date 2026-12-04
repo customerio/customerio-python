@@ -1045,6 +1045,35 @@ class TestAPIClient(HTTPSTestCase):
                     method(1, missing)
         self.assertEqual(requests_seen, [])
 
+    def test_list_activities(self):
+        seen = self._expect_get("/v1/activities")
+        self.assertEqual(self.client.list_activities(), {})
+
+        self._expect_get(
+            "/v1/activities?start=12&limit=20&type=event&name=purchase"
+            "&deleted=true&customer_id=jane%40example.com&id_type=email"
+        )
+        self.client.list_activities(
+            start="12",
+            limit=20,
+            type="event",
+            name="purchase",
+            deleted=True,
+            customer_id="jane@example.com",
+            id_type="email",
+        )
+
+        self._expect_get("/v1/activities?deleted=false&customer_id=5")
+        self.client.list_activities(deleted=False, customer_id=5)
+        self.assertEqual(len(seen), 1)
+
+    def test_list_activities_takes_keywords_only(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        with self.assertRaises(TypeError):
+            self.client.list_activities("12")
+        self.assertEqual(requests_seen, [])
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},
