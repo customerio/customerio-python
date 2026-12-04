@@ -1074,6 +1074,73 @@ class TestAPIClient(HTTPSTestCase):
             self.client.list_activities("12")
         self.assertEqual(requests_seen, [])
 
+    def test_list_messages(self):
+        seen = self._expect_get("/v1/messages")
+        self.assertEqual(self.client.list_messages(), {})
+
+        self._expect_get(
+            "/v1/messages?start=djJhYmM%3D&limit=20&type=email&metric=delivered"
+            "&drafts=true&campaign_id=3&start_ts=1700000000&end_ts=1700086400"
+            "&get_tracked_responses=true"
+        )
+        self.client.list_messages(
+            start="djJhYmM=",
+            limit=20,
+            type="email",
+            metric="delivered",
+            drafts=True,
+            campaign_id=3,
+            start_ts=1700000000,
+            end_ts=1700086400,
+            get_tracked_responses=True,
+        )
+
+        self._expect_get("/v1/messages?drafts=false&newsletter_id=7")
+        self.client.list_messages(drafts=False, newsletter_id=7)
+
+        self._expect_get("/v1/messages?action_id=215&get_tracked_responses=false")
+        self.client.list_messages(action_id="215", get_tracked_responses=False)
+        self.assertEqual(len(seen), 1)
+
+    def test_list_messages_takes_keywords_only(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        with self.assertRaises(TypeError):
+            self.client.list_messages("djJhYmM=")
+        self.assertEqual(requests_seen, [])
+
+    def test_get_message(self):
+        seen = self._expect_get("/v1/messages/ag1q6QWq6QUBAAF4_CGoeVX7mFkDbRFu7ek%3D")
+        self.assertEqual(self.client.get_message("ag1q6QWq6QUBAAF4_CGoeVX7mFkDbRFu7ek="), {})
+
+        self._expect_get("/v1/messages/a%2Fb%2Bc%3D?get_tracked_responses=true")
+        self.client.get_message("a/b+c=", get_tracked_responses=True)
+
+        self._expect_get("/v1/messages/abc?get_tracked_responses=false")
+        self.client.get_message("abc", get_tracked_responses=False)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_message_takes_options_by_keyword_only(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        with self.assertRaises(TypeError):
+            self.client.get_message("abc", True)
+        self.assertEqual(requests_seen, [])
+
+    def test_get_archived_message(self):
+        seen = self._expect_get("/v1/messages/a%2Fb%2Bc%3D/archived_message")
+        self.assertEqual(self.client.get_archived_message("a/b+c="), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_message_methods_require_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for message_id in (None, ""):
+            for method in (self.client.get_message, self.client.get_archived_message):
+                with self.assertRaises(CustomerIOException):
+                    method(message_id)
+        self.assertEqual(requests_seen, [])
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},
