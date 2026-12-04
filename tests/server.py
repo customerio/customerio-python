@@ -56,6 +56,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         global request_counts
 
+        # App API updates answer with a JSON body.
+        if self.path.startswith("/v1/"):
+            content_len = int(self.headers.get("content-length", 0))
+            self.rfile.read(content_len)
+            response_body = bytes("{}", "utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+
         # extract params
         _id = self.path.split("/")[-1]
         content_len = int(self.headers.get("content-length", 0))
