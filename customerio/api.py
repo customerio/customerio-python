@@ -911,6 +911,43 @@ class APIClient(ClientBase):
         object_type = _path_segment("object_type_id", object_type_id)
         return f"{self.url}/v1/objects/{object_type}/{_path_segment('object_id', object_id)}"
 
+    def list_activities(
+        self,
+        *,
+        start=None,
+        limit=None,
+        type=None,
+        name=None,
+        deleted=None,
+        customer_id=None,
+        id_type=None,
+    ):
+        """Return the activities across the workspace, newest first, a page at a time.
+
+        The response is ``{"activities": [...], "next": "..."}``, like the workspace's
+        activity log; the API guarantees the past 30 days only. All filters are
+        optional and keyword-only: ``start`` is the ``next`` cursor from a previous
+        page, ``limit`` is the page size (the API defaults to 10 and allows up to 100),
+        ``type`` is an activity type such as ``"event"`` or ``"attribute_change"``,
+        and ``name`` is the event or attribute name to match (the API accepts it only
+        together with ``type``). ``deleted=True`` adds the activities of people who
+        were deleted. ``customer_id`` keeps one person's activities, and ``id_type``
+        says what kind of identifier it is, as in :meth:`get_customer_attributes`.
+        """
+        query = _query_string(
+            {
+                "start": start,
+                "limit": limit,
+                "type": type,
+                "name": name,
+                "deleted": deleted,
+                "customer_id": customer_id,
+                "id_type": id_type,
+            }
+        )
+        resp = self.send_request("GET", self.url + "/v1/activities" + query)
+        return resp.json()
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
