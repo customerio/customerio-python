@@ -971,6 +971,80 @@ class TestAPIClient(HTTPSTestCase):
             self.client.create_deliveries_export(999)
         self.assertEqual(requests_seen, [])
 
+    def test_list_object_types(self):
+        seen = self._expect_get("/v1/object_types")
+        self.assertEqual(self.client.list_object_types(), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_find_objects(self):
+        condition = {"object_attribute": {"field": "name", "operator": "exists", "type_id": "1"}}
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/objects",
+                    "body": {"object_type_id": "1", "filter": condition},
+                },
+            )
+        )
+        self.assertEqual(self.client.find_objects(1, condition), {})
+
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/objects?start=MDoxMA%3D%3D&limit=100",
+                    "body": {"object_type_id": "2", "filter": {"not": condition}},
+                },
+            )
+        )
+        self.client.find_objects("2", {"not": condition}, start="MDoxMA==", limit=100)
+
+    def test_find_objects_requires_args(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        condition = {"object_attribute": {"field": "name", "operator": "exists", "type_id": "1"}}
+        for object_type_id in (None, ""):
+            with self.assertRaises(CustomerIOException):
+                self.client.find_objects(object_type_id, condition)
+        for search in (None, {}, [condition]):
+            with self.assertRaises(CustomerIOException):
+                self.client.find_objects(1, search)
+        self.assertEqual(requests_seen, [])
+
+    def test_get_object_attributes(self):
+        seen = self._expect_get("/v1/objects/1/acme%2Fwest/attributes")
+        self.assertEqual(self.client.get_object_attributes(1, "acme/west"), {})
+
+        self._expect_get("/v1/objects/1/ob020101/attributes?id_type=cio_object_id")
+        self.client.get_object_attributes("1", "ob020101", id_type="cio_object_id")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_object_relationships(self):
+        seen = self._expect_get("/v1/objects/1/acme/relationships")
+        self.assertEqual(self.client.get_object_relationships(1, "acme"), {})
+
+        self._expect_get("/v1/objects/1/acme/relationships?id_type=object_id&start=NTA%3D&limit=20")
+        self.client.get_object_relationships(1, "acme", id_type="object_id", start="NTA=", limit=20)
+        self.assertEqual(len(seen), 1)
+
+    def test_object_methods_require_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for missing in (None, ""):
+            for method in (self.client.get_object_attributes, self.client.get_object_relationships):
+                with self.assertRaises(CustomerIOException):
+                    method(missing, "acme")
+                with self.assertRaises(CustomerIOException):
+                    method(1, missing)
+        self.assertEqual(requests_seen, [])
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},
