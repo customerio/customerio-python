@@ -326,6 +326,148 @@ class APIClient(ClientBase):
         language_segment = quote(str(language), safe="")
         return f"{self._transactional_url(transactional_id)}/language/{language_segment}"
 
+    def list_broadcasts(self):
+        """Return the API-triggered broadcasts in the workspace (``{"broadcasts": [...]}``)."""
+        resp = self.send_request("GET", self.url + "/v1/broadcasts")
+        return resp.json()
+
+    def get_broadcast(self, broadcast_id):
+        """Return the broadcast with the given id (``{"broadcast": {...}}``)."""
+        resp = self.send_request("GET", self._broadcast_url(broadcast_id))
+        return resp.json()
+
+    def get_broadcast_actions(self, broadcast_id, start=None, limit=None, sort=None):
+        """Return the actions (messages and other steps) of a broadcast.
+
+        The response is ``{"actions": [...]}``, plus ``"next"`` when there are more
+        actions. All filters are optional: ``start`` is the ``next`` cursor from a
+        previous page, ``limit`` is the page size (the API defaults to 10), and
+        ``sort`` is ``"asc"`` (the default) or ``"desc"``.
+        """
+        query = _query_string({"start": start, "limit": limit, "sort": sort})
+        resp = self.send_request("GET", self._broadcast_url(broadcast_id) + "/actions" + query)
+        return resp.json()
+
+    def get_broadcast_action(self, broadcast_id, action_id):
+        """Return one action of a broadcast (``{"action": {...}}``)."""
+        url = self._broadcast_action_url(broadcast_id, action_id)
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_broadcast_action_language(self, broadcast_id, action_id, language):
+        """Return the translation of a broadcast action for a language.
+
+        ``language`` is a language tag such as ``"fr"``. An empty string selects the
+        default language.
+        """
+        if language is None:
+            raise CustomerIOException("language is required")
+        language_segment = quote(str(language), safe="")
+        url = f"{self._broadcast_action_url(broadcast_id, action_id)}/language/{language_segment}"
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_broadcast_action_metrics(self, broadcast_id, action_id, period=None, steps=None):
+        """Return delivery metrics for one broadcast action over time.
+
+        ``period`` is ``"hours"``, ``"days"``, ``"weeks"`` or ``"months"`` and ``steps`` is
+        the number of periods to return. Both are optional. The metrics cover the
+        action's own channel.
+        """
+        query = _query_string({"period": period, "steps": steps})
+        url = self._broadcast_action_url(broadcast_id, action_id) + "/metrics" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_broadcast_action_metrics_links(
+        self, broadcast_id, action_id, period=None, steps=None, unique=None
+    ):
+        """Return link click metrics for one broadcast action over time.
+
+        ``period`` and ``steps`` work as in :meth:`get_broadcast_action_metrics`.
+        ``unique=True`` counts each person once per link.
+        """
+        query = _query_string({"period": period, "steps": steps, "unique": unique})
+        url = self._broadcast_action_url(broadcast_id, action_id) + "/metrics/links" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_broadcast_messages(
+        self,
+        broadcast_id,
+        start=None,
+        limit=None,
+        metric=None,
+        type=None,
+        start_ts=None,
+        end_ts=None,
+        get_tracked_responses=None,
+    ):
+        """Return the deliveries (individual messages) sent by a broadcast.
+
+        All filters are optional. ``start`` is the ``next`` cursor from a previous page,
+        ``metric`` (such as ``"delivered"``) and ``type`` (a channel such as
+        ``"email"``) filter the deliveries, ``start_ts`` and ``end_ts``
+        are Unix timestamps, and ``get_tracked_responses=True`` adds in-app survey
+        responses to each delivery.
+        """
+        query = _query_string(
+            {
+                "start": start,
+                "limit": limit,
+                "metric": metric,
+                "type": type,
+                "start_ts": start_ts,
+                "end_ts": end_ts,
+                "get_tracked_responses": get_tracked_responses,
+            }
+        )
+        url = self._broadcast_url(broadcast_id) + "/messages" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_broadcast_metrics(self, broadcast_id, period=None, steps=None, type=None):
+        """Return delivery metrics for a broadcast over time.
+
+        ``period`` and ``steps`` work as in :meth:`get_broadcast_action_metrics`.
+        ``type`` limits the report to one channel, such as ``"email"`` or ``"push"``.
+        """
+        query = _query_string({"period": period, "steps": steps, "type": type})
+        url = self._broadcast_url(broadcast_id) + "/metrics" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_broadcast_metrics_links(self, broadcast_id, period=None, steps=None, unique=None):
+        """Return link click metrics for a broadcast over time.
+
+        ``period`` and ``steps`` work as in :meth:`get_broadcast_action_metrics`.
+        ``unique=True`` counts each person once per link.
+        """
+        query = _query_string({"period": period, "steps": steps, "unique": unique})
+        url = self._broadcast_url(broadcast_id) + "/metrics/links" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_broadcast_triggers(self, broadcast_id, start=None, limit=None):
+        """Return the API triggers sent for a broadcast (``{"triggers": [...]}``), newest first.
+
+        Both filters are optional: ``limit`` is the page size (the API defaults to 10),
+        and ``start`` is a trigger id; the page holds the triggers older than it. To read
+        the next page, pass the id of the last trigger on the current one. Stop when a page
+        is empty or its last trigger has id 1: the API reads ``start=1`` as no ``start`` and
+        returns the newest triggers again, so following it would loop forever.
+        """
+        query = _query_string({"start": start, "limit": limit})
+        resp = self.send_request("GET", self._broadcast_url(broadcast_id) + "/triggers" + query)
+        return resp.json()
+
+    def _broadcast_url(self, broadcast_id):
+        return f"{self.url}/v1/broadcasts/{_path_segment('broadcast_id', broadcast_id)}"
+
+    def _broadcast_action_url(self, broadcast_id, action_id):
+        action = _path_segment("action_id", action_id)
+        return f"{self._broadcast_url(broadcast_id)}/actions/{action}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
