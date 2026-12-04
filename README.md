@@ -612,6 +612,32 @@ people = client.get_object_relationships(type_id, "acme")["cio_relationships"]
 
 With the one key `Client`, the same calls are on `cio.api_client`.
 
+## List activities
+
+The `APIClient` also lists the activities across your workspace, like its activity log, with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). The call returns the API's JSON as a dict, newest activity first.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+page = client.list_activities(type="event", name="purchase", limit=100)
+for activity in page["activities"]:
+    print(activity["type"], activity["timestamp"])
+
+more = client.list_activities(type="event", name="purchase", limit=100, start=page["next"])
+
+mine = client.list_activities(customer_id="jane@example.com", id_type="email")
+```
+
+* Every filter is optional and passed by keyword: `start`, `limit`, `type`, `name`, `deleted`, `customer_id` and `id_type`.
+* `name` (an event or attribute name) works only together with `type`.
+* `deleted=True` adds the activities of people who were deleted.
+* `customer_id` keeps one person's activities; `id_type` works as in [Look up customers](#look-up-customers).
+* The call returns `next`; pass it back as `start` for the next page. Pages hold 10 activities by default and up to 100 with `limit`. Activity from the past 30 days is always there; older activity may not be.
+
+With the one key `Client`, the same call is on `cio.api_client`.
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 
