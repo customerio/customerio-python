@@ -1529,14 +1529,15 @@ class APIClient(ClientBase):
         return resp.json()
 
     def get_newsletter_content_metrics_links(
-        self, newsletter_id, content_id, *, period=None, steps=None
+        self, newsletter_id, content_id, *, period=None, steps=None, unique=None
     ):
         """Return link click metrics for one content variant of a one-time send.
 
-        ``period`` and ``steps`` work as in :meth:`get_newsletter_metrics`. Both are
-        optional and keyword-only.
+        ``period`` and ``steps`` work as in :meth:`get_newsletter_metrics`.
+        ``unique=True`` counts each person once per link, like
+        :meth:`get_newsletter_metrics_links`. All are optional and keyword-only.
         """
-        query = _query_string({"period": period, "steps": steps})
+        query = _query_string({"period": period, "steps": steps, "unique": unique})
         url = self._newsletter_content_url(newsletter_id, content_id) + "/metrics/links"
         resp = self.send_request("GET", url + query)
         return resp.json()
