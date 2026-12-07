@@ -1977,6 +1977,199 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", f"{self.url}/v1/collections/sources/{source_segment}")
         return resp.json()
 
+    def create_collection(self, collection):
+        """Create a collection and return it (``{"collection": {...}}``).
+
+        ``collection`` is a dict sent as given, like ``{"name": "products", "data":
+        [{"sku": "A-100", "price": 19}], "key_field": "sku"}``. The new collection's
+        numeric ``id`` is in the response.
+
+        * ``name``: the name messages use to reference the collection; a non-empty
+          string, required.
+        * The rows, either ``data``, a list of row dicts, or ``url``, the URL of a CSV
+          or JSON file of rows, not both.
+        * ``key_field``: the field that holds each row's unique key, like ``"sku"``;
+          a collection needs one to write, delete or read rows by key.
+        * ``delete_field``: a field that marks a row for deletion, like
+          ``"deleted"``; it can't be the same as ``key_field``.
+
+        A collection sent in a request can be up to 10 MB. Only ``name`` is checked
+        before sending; the API refuses the rest with the reason.
+        """
+        if not isinstance(collection, dict):
+            raise CustomerIOException("collection must be a dict")
+        name = collection.get("name")
+        if not isinstance(name, str) or name == "":
+            raise CustomerIOException("name is required")
+        resp = self.send_request("POST", self.url + "/v1/collections", collection)
+        return resp.json()
+
+    def update_collection(self, collection_id, updates):
+        """Update a collection by its numeric id and return it (``{"collection": {...}}``).
+
+        ``updates`` is a dict of the fields to change, sent as given; it takes the
+        fields :meth:`create_collection` takes. ``name`` renames the collection, and
+        ``data`` or ``url`` replaces all of its rows. ``key_field`` or
+        ``delete_field`` sent without ``data`` or ``url`` changes only that field,
+        and an empty string removes it.
+
+        A change to ``key_field`` or ``delete_field`` is queued: the API answers 202
+        with ``{"collection": {...}, "write": {"id": ..., "state": "queued"}}``, the
+        collection as it was before the change, and :meth:`get_collection_write`
+        reads the result. Sending a field that's already set answers 200. Either
+        response is returned as the API's JSON dict. Renaming a collection that
+        messages reference by name makes those references come back empty.
+        """
+        if not isinstance(updates, dict):
+            raise CustomerIOException("updates must be a dict")
+        resp = self.send_request("PUT", self._collection_url(collection_id), updates)
+        return resp.json()
+
+    def delete_collection(self, collection_id):
+        """Delete a collection and its rows by its numeric id.
+
+        The API refuses (422) to delete a collection that an automation or broadcast
+        queries, even an archived one. Returns ``None``: the API answers 204 No
+        Content.
+        """
+        self.send_request("DELETE", self._collection_url(collection_id))
+
+    def update_collection_content(self, collection_id, content):
+        """Replace all of a collection's rows and return it (``{"collection": {...}}``).
+
+        ``content`` is a list of row dicts, sent as a JSON array, like
+        ``[{"sku": "A-100", "price": 19}]``; include every row to keep. The response
+        has the collection's updated ``schema``. A ``content`` that isn't a list
+        raises :class:`CustomerIOException` before anything is sent.
+        """
+        if not isinstance(content, list):
+            raise CustomerIOException("content must be a list")
+        url = self._collection_url(collection_id) + "/content"
+        resp = self._send_json("PUT", url, content, self._sanitize_value)
+        return resp.json()
+
+    def submit_collection_write(self, collection_id, write):
+        """Add, update or delete rows by key, without replacing the whole collection.
+
+        The collection needs a key field. ``write`` is a dict sent as given, with the
+        rows in one of three ways:
+
+        * ``data``: a list of row dicts, each holding the key field.
+        * ``url``: the ``http`` or ``https`` URL of a CSV or JSON file of rows.
+        * ``source_id`` and ``path``: a file in a collection source, its path
+          relative to the source's ``prefix``.
+
+        A row whose key exists replaces that row, and a new key adds one. A row that
+        sets the collection's delete field to ``True`` deletes the row with its key.
+        The API queues the write and answers 202 with ``{"write": {"id": ...,
+        "state": "queued"}}``; :meth:`get_collection_write` reads the result. It
+        answers 422 when it can't queue the write.
+        """
+        if not isinstance(write, dict):
+            raise CustomerIOException("write must be a dict")
+        url = self._collection_url(collection_id) + "/writes"
+        resp = self.send_request("POST", url, write)
+        return resp.json()
+
+    def set_collection_sync(self, collection_id, sync):
+        """Make a collection load new or changed files from a collection source folder.
+
+        Rows are saved and deleted by key, as with :meth:`submit_collection_write`, so
+        the collection needs a key field. ``sync`` is a dict sent as given, like
+        ``{"source_id": "...", "prefix": "daily/", "poll_hours": 1}``:
+
+        * ``source_id``: the ``id`` of the source to read files from; a non-empty
+          string, required.
+        * ``prefix``: the folder to watch, relative to the source's own ``prefix``;
+          leave it out to watch every file the source can read.
+        * ``poll_hours``: how often the folder is checked, in hours, 1 to 24
+          (default 1).
+
+        A collection has one sync, and sending it again replaces it: changing only
+        ``poll_hours`` keeps its place, and a different source or ``prefix`` starts
+        over from the first file. Returns ``{"sync": {...}}``. The API answers 422
+        when the collection has no key field or the source doesn't exist.
+        """
+        if not isinstance(sync, dict):
+            raise CustomerIOException("sync must be a dict")
+        source_id = sync.get("source_id")
+        if not isinstance(source_id, str) or source_id == "":
+            raise CustomerIOException("source_id is required")
+        url = self._collection_url(collection_id) + "/sync"
+        resp = self.send_request("PUT", url, sync)
+        return resp.json()
+
+    def poll_collection_sync(self, collection_id):
+        """Check a collection's sync folder for new or changed files now.
+
+        The request has no body. If a check is already running, another doesn't
+        start. The API answers 202 before the check finishes, and 404 when the
+        collection has no sync; :meth:`get_collection_sync` shows the result. Returns
+        the API's JSON as a dict.
+        """
+        url = self._collection_url(collection_id) + "/sync/poll"
+        resp = self.send_request("POST", url)
+        return resp.json()
+
+    def delete_collection_sync(self, collection_id):
+        """Stop a collection's sync and delete its rejected rows.
+
+        Rows the sync already loaded stay in the collection. The API answers 404 when
+        the collection has no sync. Returns ``None``: the API answers 204 No Content.
+        """
+        self.send_request("DELETE", self._collection_url(collection_id) + "/sync")
+
+    def create_collection_source(self, source):
+        """Connect a cloud storage bucket as a collection source and return it.
+
+        ``source`` is a dict sent as given:
+
+        * ``name``: a name for the source; a non-empty string, required.
+        * ``provider``: ``"s3"``, ``"gcs"`` or ``"azure"``.
+        * ``bucket``: the S3 or Cloud Storage bucket. An ``"azure"`` source takes its
+          container from the SAS URL instead.
+        * ``prefix``: a folder in the bucket; only files in it are read.
+        * ``region``: the bucket's AWS region (``"s3"`` only).
+        * ``credentials``: a dict, with ``access_key_id`` and ``secret_access_key``
+          for ``"s3"``, ``service_account_key`` (the JSON key file, as a string) for
+          ``"gcs"``, or ``sas_url`` (a container SAS URL that grants read and list)
+          for ``"azure"``.
+
+        Before saving the source, the API lists the bucket and reads the first file
+        under ``prefix``, and answers 422 when it can't. The response is
+        ``{"source": {...}}``, with the new source's ``id`` and without the
+        credentials.
+        """
+        if not isinstance(source, dict):
+            raise CustomerIOException("source must be a dict")
+        name = source.get("name")
+        if not isinstance(name, str) or name == "":
+            raise CustomerIOException("name is required")
+        resp = self.send_request("POST", self.url + "/v1/collections/sources", source)
+        return resp.json()
+
+    def check_collection_source(self, source_id):
+        """Check that a collection source's credentials can still read its bucket.
+
+        ``source_id`` is the source's ``id``, a string. The request has no body, and
+        the check is the one run when the source was connected. Returns
+        ``{"readable": True}``; the API answers 422 when the bucket can't be read.
+        """
+        source_segment = _path_segment("source_id", source_id)
+        url = f"{self.url}/v1/collections/sources/{source_segment}/check"
+        resp = self.send_request("POST", url)
+        return resp.json()
+
+    def delete_collection_source(self, source_id):
+        """Delete a collection source by its ``id``, a string.
+
+        Collections already written from it keep their rows. A write queued before
+        the delete fails, and a sync that reads from it stops with the ``state``
+        ``"failed"``. Returns ``None``: the API answers 204 No Content.
+        """
+        source_segment = _path_segment("source_id", source_id)
+        self.send_request("DELETE", f"{self.url}/v1/collections/sources/{source_segment}")
+
     def _collection_url(self, collection_id):
         return f"{self.url}/v1/collections/{_path_segment('collection_id', collection_id)}"
 

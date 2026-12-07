@@ -953,6 +953,37 @@ rows = client.get_collection_content(collection["id"], keys=["A-100", "A-101"])[
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_collections()`.
 
+### Create and update collections
+
+These take a dict sent as given (a list of row dicts for `update_collection_content`) and return the API's JSON as a dict:
+
+* `create_collection(collection)`: create a collection. `collection` holds a `name` (required), the rows in either `data` (a list of row dicts) or `url` (a CSV or JSON file), and optionally `key_field`, the field that holds each row's unique key, and `delete_field`, a field that marks a row for deletion. Returns `{"collection": {...}}` with the new collection's `id`.
+* `update_collection(collection_id, updates)`: rename a collection, replace its rows with `data` or `url`, or change `key_field` or `delete_field` (an empty string removes one). A change to `key_field` or `delete_field` is queued: the API answers 202 with `{"collection": {...}, "write": {...}}`, and `get_collection_write` reads how it ends.
+* `update_collection_content(collection_id, content)`: replace all of a collection's rows with `content`, a list of row dicts, sent as a JSON array.
+* `submit_collection_write(collection_id, write)`: add, update or delete rows by key, for a collection with a key field. `write` holds the rows in `data`, a file at a `url`, or a file in a collection source as `source_id` and `path`. A row that sets the delete field to `True` deletes the row with its key. The API queues the write and answers 202 with `{"write": {"id": ..., "state": "queued"}}`.
+* `delete_collection(collection_id)`: delete a collection and its rows. Returns `None`.
+* `create_collection_source(source)`: connect an Amazon S3, Google Cloud Storage or Azure Blob Storage bucket as a collection source, with `name` (required), `provider` (`"s3"`, `"gcs"` or `"azure"`), `bucket`, `prefix`, `region` and `credentials`. The API reads the bucket before saving the source.
+* `check_collection_source(source_id)`: check that a source's credentials can still read its bucket. `delete_collection_source(source_id)` deletes a source and returns `None`.
+* `set_collection_sync(collection_id, sync)`: load new or changed files from a source folder on a schedule. `sync` holds `source_id` (required), `prefix` and `poll_hours` (1 to 24). `poll_collection_sync(collection_id)` checks the folder now, and `delete_collection_sync(collection_id)` stops the sync and returns `None`.
+
+A body that isn't a dict, `content` that isn't a list, or a missing `name` or `source_id` raises `CustomerIOException` before anything is sent.
+
+```python
+created = client.create_collection(
+    {"name": "products", "key_field": "sku", "data": [{"sku": "A-100", "price": 19}]}
+)
+collection_id = created["collection"]["id"]
+
+client.update_collection_content(
+    collection_id, [{"sku": "A-100", "price": 21}, {"sku": "A-101", "price": 24}]
+)
+
+write = client.submit_collection_write(collection_id, {"data": [{"sku": "A-102", "price": 30}]})
+print(client.get_collection_write(collection_id, write["write"]["id"])["write"]["state"])
+
+client.delete_collection(collection_id)
+```
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 
