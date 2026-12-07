@@ -1837,6 +1837,156 @@ class TestAPIClient(HTTPSTestCase):
         self.client.get_broadcast_trigger_errors("1/2?", "3/4", limit=5)
         self.assertEqual(len(seen), 1)
 
+    def test_list_newsletters(self):
+        seen = self._expect_get("/v1/newsletters")
+        self.assertEqual(self.client.list_newsletters(), {})
+
+        self._expect_get("/v1/newsletters?start=abc%3D&limit=5&sort=desc")
+        self.client.list_newsletters(start="abc=", limit=5, sort="desc")
+
+        self._expect_get("/v1/newsletters?limit=100")
+        self.client.list_newsletters(limit=100)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_newsletter(self):
+        seen = self._expect_get("/v1/newsletters/7")
+        self.assertEqual(self.client.get_newsletter(7), {})
+
+        self._expect_get("/v1/newsletters/7")
+        self.client.get_newsletter("7")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_newsletter_contents(self):
+        seen = self._expect_get("/v1/newsletters/7/contents")
+        self.assertEqual(self.client.get_newsletter_contents(7), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_newsletter_content(self):
+        seen = self._expect_get("/v1/newsletters/7/contents/31")
+        self.assertEqual(self.client.get_newsletter_content(7, 31), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_newsletter_language(self):
+        seen = self._expect_get("/v1/newsletters/7/language/pt-BR")
+        self.assertEqual(self.client.get_newsletter_language(7, "pt-BR"), {})
+
+        # An empty language selects the default language.
+        self._expect_get("/v1/newsletters/7/language/")
+        self.client.get_newsletter_language(7, "")
+
+        self._expect_get("/v1/newsletters/7/language/a%2Fb%3F")
+        self.client.get_newsletter_language(7, "a/b?")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_newsletter_metrics(self):
+        seen = self._expect_get("/v1/newsletters/7/metrics")
+        self.assertEqual(self.client.get_newsletter_metrics(7), {})
+
+        self._expect_get("/v1/newsletters/7/metrics?period=days&steps=7")
+        self.client.get_newsletter_metrics(7, period="days", steps=7)
+
+        self._expect_get("/v1/newsletters/7/metrics?steps=3")
+        self.client.get_newsletter_metrics(7, steps=3)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_newsletter_metrics_links(self):
+        seen = self._expect_get("/v1/newsletters/7/metrics/links")
+        self.assertEqual(self.client.get_newsletter_metrics_links(7), {})
+
+        self._expect_get("/v1/newsletters/7/metrics/links?period=weeks&steps=4&unique=true")
+        self.client.get_newsletter_metrics_links(7, period="weeks", steps=4, unique=True)
+
+        self._expect_get("/v1/newsletters/7/metrics/links?unique=false")
+        self.client.get_newsletter_metrics_links(7, unique=False)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_newsletter_content_metrics(self):
+        seen = self._expect_get("/v1/newsletters/7/contents/31/metrics")
+        self.assertEqual(self.client.get_newsletter_content_metrics(7, 31), {})
+
+        self._expect_get("/v1/newsletters/7/contents/31/metrics?period=hours&steps=24")
+        self.client.get_newsletter_content_metrics(7, 31, period="hours", steps=24)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_newsletter_content_metrics_links(self):
+        seen = self._expect_get("/v1/newsletters/7/contents/31/metrics/links")
+        self.assertEqual(self.client.get_newsletter_content_metrics_links(7, 31), {})
+
+        self._expect_get("/v1/newsletters/7/contents/31/metrics/links?period=months&steps=2")
+        self.client.get_newsletter_content_metrics_links(7, 31, period="months", steps=2)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_newsletter_messages(self):
+        seen = self._expect_get("/v1/newsletters/7/messages")
+        self.assertEqual(self.client.get_newsletter_messages(7), {})
+
+        self._expect_get(
+            "/v1/newsletters/7/messages?start=abc%3D&limit=10&metric=opened"
+            "&start_ts=1700000000&end_ts=1700086400&get_tracked_responses=false"
+        )
+        self.client.get_newsletter_messages(
+            7,
+            start="abc=",
+            limit=10,
+            metric="opened",
+            start_ts=1700000000,
+            end_ts=1700086400,
+            get_tracked_responses=False,
+        )
+
+        self._expect_get("/v1/newsletters/7/messages?get_tracked_responses=true")
+        self.client.get_newsletter_messages(7, get_tracked_responses=True)
+        self.assertEqual(len(seen), 1)
+
+    def test_newsletter_methods_take_options_by_keyword_only(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        calls = (
+            lambda: self.client.list_newsletters("abc="),
+            lambda: self.client.get_newsletter_metrics(7, "days"),
+            lambda: self.client.get_newsletter_metrics_links(7, "days"),
+            lambda: self.client.get_newsletter_content_metrics(7, 31, "days"),
+            lambda: self.client.get_newsletter_content_metrics_links(7, 31, "days"),
+            lambda: self.client.get_newsletter_messages(7, "abc="),
+        )
+        for call in calls:
+            with self.assertRaises(TypeError):
+                call()
+        self.assertEqual(requests_seen, [])
+
+    def test_newsletter_methods_require_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for missing in (None, ""):
+            for method in (
+                self.client.get_newsletter,
+                self.client.get_newsletter_contents,
+                self.client.get_newsletter_metrics,
+                self.client.get_newsletter_metrics_links,
+                self.client.get_newsletter_messages,
+            ):
+                with self.assertRaisesRegex(CustomerIOException, "^newsletter_id is required$"):
+                    method(missing)
+            for method in (
+                self.client.get_newsletter_content,
+                self.client.get_newsletter_content_metrics,
+                self.client.get_newsletter_content_metrics_links,
+            ):
+                with self.assertRaisesRegex(CustomerIOException, "^newsletter_id is required$"):
+                    method(missing, 31)
+                with self.assertRaisesRegex(CustomerIOException, "^content_id is required$"):
+                    method(7, missing)
+            with self.assertRaisesRegex(CustomerIOException, "^newsletter_id is required$"):
+                self.client.get_newsletter_language(missing, "fr")
+        with self.assertRaisesRegex(CustomerIOException, "^language is required$"):
+            self.client.get_newsletter_language(7, None)
+        self.assertEqual(requests_seen, [])
+
+    def test_newsletter_ids_are_escaped(self):
+        seen = self._expect_get("/v1/newsletters/1%2F2%3F/contents/3%2F4/metrics/links")
+        self.client.get_newsletter_content_metrics_links("1/2?", "3/4")
+        self.assertEqual(len(seen), 1)
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},

@@ -1451,6 +1451,144 @@ class APIClient(ClientBase):
         triggers_url = self._broadcast_triggers_url(broadcast_id)
         return f"{triggers_url}/{_path_segment('trigger_id', trigger_id)}"
 
+    def list_newsletters(self, *, start=None, limit=None, sort=None):
+        """Return the one-time sends (newsletters) in the workspace.
+
+        The response is ``{"newsletters": [...]}``, plus ``"next"`` when there are
+        more. All filters are optional and keyword-only: ``start`` is the ``next``
+        cursor from a previous page, ``limit`` is the page size (up to 100), and
+        ``sort`` is ``"asc"`` or ``"desc"``.
+        """
+        query = _query_string({"start": start, "limit": limit, "sort": sort})
+        resp = self.send_request("GET", self.url + "/v1/newsletters" + query)
+        return resp.json()
+
+    def get_newsletter(self, newsletter_id):
+        """Return the one-time send with the given numeric id (``{"newsletter": {...}}``)."""
+        resp = self.send_request("GET", self._newsletter_url(newsletter_id))
+        return resp.json()
+
+    def get_newsletter_contents(self, newsletter_id):
+        """Return the content variants of a one-time send (``{"contents": [...]}``).
+
+        A one-time send has one variant per language in a multi-language message, or
+        per message in an A/B test.
+        """
+        resp = self.send_request("GET", self._newsletter_url(newsletter_id) + "/contents")
+        return resp.json()
+
+    def get_newsletter_content(self, newsletter_id, content_id):
+        """Return one content variant of a one-time send (``{"content": {...}}``)."""
+        resp = self.send_request("GET", self._newsletter_content_url(newsletter_id, content_id))
+        return resp.json()
+
+    def get_newsletter_language(self, newsletter_id, language):
+        """Return the content variant of a one-time send for a language.
+
+        ``language`` is a language tag such as ``"fr"``. An empty string selects the
+        default language. The API answers 400 when the one-time send has no variant
+        in that language.
+        """
+        url = self._newsletter_language_url(newsletter_id, language)
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_newsletter_metrics(self, newsletter_id, *, period=None, steps=None):
+        """Return delivery metrics for a one-time send over time.
+
+        Both options are optional and keyword-only: ``period`` is ``"hours"``,
+        ``"days"``, ``"weeks"`` or ``"months"`` and ``steps`` is the number of periods
+        to return.
+        """
+        query = _query_string({"period": period, "steps": steps})
+        url = self._newsletter_url(newsletter_id) + "/metrics" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_newsletter_metrics_links(self, newsletter_id, *, period=None, steps=None, unique=None):
+        """Return link click metrics for a one-time send over time.
+
+        ``period`` and ``steps`` work as in :meth:`get_newsletter_metrics`.
+        ``unique=True`` counts each person once per link. All are optional and
+        keyword-only.
+        """
+        query = _query_string({"period": period, "steps": steps, "unique": unique})
+        url = self._newsletter_url(newsletter_id) + "/metrics/links" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_newsletter_content_metrics(self, newsletter_id, content_id, *, period=None, steps=None):
+        """Return delivery metrics for one content variant of a one-time send.
+
+        ``period`` and ``steps`` work as in :meth:`get_newsletter_metrics`. Both are
+        optional and keyword-only.
+        """
+        query = _query_string({"period": period, "steps": steps})
+        url = self._newsletter_content_url(newsletter_id, content_id) + "/metrics" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_newsletter_content_metrics_links(
+        self, newsletter_id, content_id, *, period=None, steps=None
+    ):
+        """Return link click metrics for one content variant of a one-time send.
+
+        ``period`` and ``steps`` work as in :meth:`get_newsletter_metrics`. Both are
+        optional and keyword-only.
+        """
+        query = _query_string({"period": period, "steps": steps})
+        url = self._newsletter_content_url(newsletter_id, content_id) + "/metrics/links"
+        resp = self.send_request("GET", url + query)
+        return resp.json()
+
+    def get_newsletter_messages(
+        self,
+        newsletter_id,
+        *,
+        start=None,
+        limit=None,
+        metric=None,
+        start_ts=None,
+        end_ts=None,
+        get_tracked_responses=None,
+    ):
+        """Return the deliveries (individual messages) of a one-time send, a page at a time.
+
+        The response is ``{"messages": [...], "next": "..."}``. All filters are
+        optional and keyword-only: ``start`` is the ``next`` cursor from a previous
+        page, ``limit`` is the page size, and ``metric`` (such as ``"delivered"``)
+        keeps the deliveries with that metric. ``start_ts`` and ``end_ts`` are Unix
+        timestamps; without them the API returns the whole send, and a range longer
+        than six months returns the six months up to the later timestamp.
+        ``get_tracked_responses=True`` adds in-app survey responses to each delivery.
+        """
+        query = _query_string(
+            {
+                "start": start,
+                "limit": limit,
+                "metric": metric,
+                "start_ts": start_ts,
+                "end_ts": end_ts,
+                "get_tracked_responses": get_tracked_responses,
+            }
+        )
+        url = self._newsletter_url(newsletter_id) + "/messages" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def _newsletter_url(self, newsletter_id):
+        return f"{self.url}/v1/newsletters/{_path_segment('newsletter_id', newsletter_id)}"
+
+    def _newsletter_content_url(self, newsletter_id, content_id):
+        content = _path_segment("content_id", content_id)
+        return f"{self._newsletter_url(newsletter_id)}/contents/{content}"
+
+    def _newsletter_language_url(self, newsletter_id, language):
+        if language is None:
+            raise CustomerIOException("language is required")
+        language_segment = quote(str(language), safe="")
+        return f"{self._newsletter_url(newsletter_id)}/language/{language_segment}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
