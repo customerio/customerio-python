@@ -1718,7 +1718,7 @@ class APIClient(ClientBase):
         The new one-time send's numeric ``id`` is in the response.
 
         * ``name``: a non-empty string, required.
-        * ``type``: the channel, required: ``"email"``, ``"twilio"`` (SMS), ``"push"``,
+        * ``type``: the channel, ``"email"``, ``"twilio"`` (SMS), ``"push"``,
           ``"web_push"``, ``"in_app"``, ``"inbox"`` or ``"webhook"``.
         * The audience, either ``recipients``, a filter of segment and attribute
           conditions, or ``recipient_file_url``, the URL of a CSV of recipients, not
