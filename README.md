@@ -821,7 +821,7 @@ With the one key `Client`, the same calls are on `cio.api_client`, for example `
 
 ## Read and update one-time sends
 
-You can look up your one-time sends (called newsletters in the API), their content variants, metrics and messages, and change their variants, translations and A/B test groups, using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the one-time send and of its content variants. A `language` is a code like `"fr"`; an empty string means the default language.
+You can look up your one-time sends (called newsletters in the API), their content variants, metrics and messages, change their variants, translations and A/B test groups, and create, send, schedule and delete them, using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the one-time send and of its content variants. A `language` is a code like `"fr"`; an empty string means the default language.
 
 * `list_newsletters(...)`: the one-time sends in the workspace. It takes `start` (the `next` cursor from the previous page), `limit` (up to 100) and `sort` (`"asc"` or `"desc"`).
 * `get_newsletter(newsletter_id)`: one one-time send.
@@ -875,6 +875,39 @@ group = client.get_newsletter_test_groups(newsletter_id)["test_groups"][0]
 client.update_newsletter_test_group_language(
     newsletter_id, group["id"], "", {"subject": "What's new this week"}
 )
+```
+
+To create, send, schedule and delete one-time sends, these take a dict sent as given. `send_newsletter` and `schedule_newsletter` deliver messages to real people, the one-time send's whole audience, and so does `create_newsletter` with `send_now` or `scheduled_at`. Try them in a test workspace first.
+
+* `create_newsletter(newsletter)`: create a one-time send. `newsletter` needs a `name` and a `type` (the channel, like `"email"`), the audience in either `recipients` (segment and attribute conditions, one outer `and` list with segments inside an `or` list) or `recipient_file_url` (a CSV of recipients), and the content its channel requires: an email needs `subject` and `body`. The audience can't change later. Without `send_now: True` or a future `scheduled_at` it's created as a draft. Returns `{"newsletter": {...}}` with the new one-time send's `id`.
+* `send_newsletter(newsletter_id, options=None)`: send a draft now. `options` takes optional send settings, like `{"rate_limit_email_rate": 1000, "rate_limit_time_period": 3600}` or `{"expires_after": 21600}`. The API answers 400 when it has already been sent. Returns `{"newsletter": {...}}`.
+* `schedule_newsletter(newsletter_id, options)`: send a draft later, or move its scheduled time. `options` needs `scheduled_at`, an integer Unix timestamp in the future, and `timezone`, like `"America/New_York"`; it also takes `tz_match_enabled` (send at the same local time in each recipient's timezone), `expires_after` and the rate limit settings. `{"scheduled_at": 0}` deschedules it. Returns `{"newsletter": {...}}`.
+* `delete_newsletter(newsletter_id)`: delete a one-time send with its content, settings and metrics. Returns `None`.
+
+A missing `name`, a missing or non-integer `scheduled_at`, or a future `scheduled_at` without a `timezone` raises `CustomerIOException` before anything is sent.
+
+```python
+import time
+
+created = client.create_newsletter(
+    {
+        "name": "Weekly update",
+        "type": "email",
+        "recipients": {"and": [{"or": [{"segment": {"id": 7}}]}]},
+        "subject": "This week",
+        "body": "<p>Here's what's new.</p>",
+    }
+)
+newsletter_id = created["newsletter"]["id"]
+
+# Sends to everyone in segment 7 at that time.
+scheduled = client.schedule_newsletter(
+    newsletter_id, {"scheduled_at": int(time.time()) + 3600, "timezone": "America/New_York"}
+)
+print(scheduled["newsletter"]["send_state"])
+
+client.schedule_newsletter(newsletter_id, {"scheduled_at": 0})
+client.delete_newsletter(newsletter_id)
 ```
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_newsletters()`.
