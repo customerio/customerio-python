@@ -1914,6 +1914,16 @@ class TestAPIClient(HTTPSTestCase):
 
         self._expect_get("/v1/newsletters/7/contents/31/metrics/links?period=months&steps=2")
         self.client.get_newsletter_content_metrics_links(7, 31, period="months", steps=2)
+
+        self._expect_get(
+            "/v1/newsletters/7/contents/31/metrics/links?period=months&steps=12&unique=true"
+        )
+        self.client.get_newsletter_content_metrics_links(
+            7, 31, period="months", steps=12, unique=True
+        )
+
+        self._expect_get("/v1/newsletters/7/contents/31/metrics/links?unique=false")
+        self.client.get_newsletter_content_metrics_links(7, 31, unique=False)
         self.assertEqual(len(seen), 1)
 
     def test_get_newsletter_messages(self):

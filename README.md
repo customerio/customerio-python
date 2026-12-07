@@ -831,7 +831,7 @@ You can look up your one-time sends (called newsletters in the API), their conte
 * `get_newsletter_messages(newsletter_id, ...)`: the messages it sent. It takes `start` (the `next` cursor from the previous page), `limit`, `metric`, `start_ts`, `end_ts` and `get_tracked_responses`.
 * `get_newsletter_metrics(newsletter_id, ...)`: delivery metrics over time. It takes `period` (`"hours"`, `"days"`, `"weeks"` or `"months"`) and `steps`.
 * `get_newsletter_metrics_links(newsletter_id, ...)`: link clicks over time. It takes `period`, `steps` and `unique`, `True` to count each person's clicks once.
-* `get_newsletter_content_metrics(newsletter_id, content_id, ...)` and `get_newsletter_content_metrics_links(newsletter_id, content_id, ...)`: the same for one variant. Both take `period` and `steps`.
+* `get_newsletter_content_metrics(newsletter_id, content_id, ...)` and `get_newsletter_content_metrics_links(newsletter_id, content_id, ...)`: the same for one variant. Both take `period` and `steps`, and `get_newsletter_content_metrics_links` also takes `unique`.
 
 The filters are optional keyword-only arguments, left out of the request when `None`. Each call returns the API's JSON as a dict.
 
