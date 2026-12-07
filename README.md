@@ -1042,6 +1042,32 @@ while True:
 
 The API answers 404 for an unknown sender, and `get_sender_identity_used_by` also answers 404 for a sender nothing uses; both raise `CustomerIOException` with `status_code` 404. A missing `sender_id` raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
 
+## Read the subscription center
+
+The `APIClient` reads your subscription center's topics and channels with an [app key](https://customer.io/docs/managing-credentials#app-api-keys), and creates links to a person's standalone subscription center page.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+for topic in client.list_subscription_topics()["topics"]:
+    print(topic["identifier"], topic["name"], topic["subscribed_by_default"])
+
+for channel in client.list_subscription_channels()["channels"]:
+    print(channel["type"], channel["name"], channel["subscribed_by_default"])
+
+# A link to person 5's subscription center, valid for 24 hours.
+link = client.get_subscription_center_token("5")
+print(link["url"])
+```
+
+* `list_subscription_topics()` returns `{"topics": [...]}`, each with `id`, `identifier` (`topic_<id>`), `name`, `description` and `subscribed_by_default`.
+* `list_subscription_channels()` returns `{"channels": [...]}`, each with `id`, `type` (such as `email`, `twilio` for SMS, `push` or `web_push`), `name`, `description` and `subscribed_by_default`.
+* `get_subscription_center_token(customer_id)` returns `{"token": ..., "url": ...}`; `url` is the link, ready to use.
+
+Both lists are empty when the workspace has no topics or no channel options. `get_subscription_center_token` takes the person's id or their `cio_id` without a `cio_` prefix. The API doesn't look people up by email address or by a `cio_`-prefixed `cio_id`; those, and an id that matches nobody, answer 400, raised as `CustomerIOException` with `status_code` 400. A missing `customer_id` raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
+
 ## Send data to the Pipelines API
 
 The `PipelinesClient` sends identify, track, page, screen, group and alias calls to the [Pipelines API](https://docs.customer.io/integrations/api/cdp/), at `cdp.customer.io` (`cdp-eu.customer.io` in the EU). It sends one request per call, with no queue or background flush.

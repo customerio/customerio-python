@@ -2419,6 +2419,56 @@ class APIClient(ClientBase):
     def _sender_identity_url(self, sender_id):
         return f"{self.url}/v1/sender_identities/{_path_segment('sender_id', sender_id)}"
 
+    def list_subscription_topics(self):
+        """Return the workspace's subscription topics (``{"topics": [...]}``).
+
+        Topics are the kinds of message people can opt in to or out of on their
+        subscription center. Each topic has its numeric ``id`` (ids count up from 1),
+        ``identifier`` (the topic's key, ``"topic_<id>"``), ``name``,
+        ``description`` and ``subscribed_by_default`` (``True`` when people are opted
+        in by default, ``False`` when they are opted out until they opt in).
+
+        The list is empty when the workspace has no topics.
+        """
+        resp = self.send_request("GET", f"{self.url}/v1/subscription_topics")
+        return resp.json()
+
+    def list_subscription_channels(self):
+        """Return the channels on the workspace's subscription center (``{"channels": [...]}``).
+
+        Channels are the delivery methods (email, SMS, push and so on) people can
+        subscribe to or unsubscribe from. Each channel has its numeric ``id``,
+        ``type`` (such as ``"email"``, ``"twilio"`` for SMS, ``"push"``,
+        ``"web_push"`` for web browsers, ``"in_app"``, ``"inbox"`` or
+        ``"whatsapp"``), ``name``, ``description`` and ``subscribed_by_default``
+        (``True`` when people are subscribed by default, ``False`` when they are
+        unsubscribed until they opt in).
+
+        The list is empty when the subscription center has no channel options set up.
+        """
+        resp = self.send_request("GET", f"{self.url}/v1/subscription_channels")
+        return resp.json()
+
+    def get_subscription_center_token(self, customer_id):
+        """Return a signed link to a person's standalone subscription center page.
+
+        The response is ``{"token": ..., "url": ...}``: ``url`` is the full link to
+        the page where the person manages their subscription preferences, ready to
+        use, and ``token`` is the signed token in it. Both are valid for 24 hours. To
+        use a custom link tracking domain, link to
+        ``https://<your-tracking-domain>/u/i/<token>``, optionally followed by
+        ``/<language-code>``.
+
+        ``customer_id`` is the person's id (their ``id`` attribute) or their
+        ``cio_id`` without a ``cio_`` prefix. The API answers 400 when it matches
+        nobody in the workspace, raised as :class:`CustomerIOException` with
+        ``status_code`` 400. The API doesn't look people up by email address or by a
+        ``cio_``-prefixed ``cio_id``: those get the same 400.
+        """
+        url = f"{self.url}/v1/subscription_center/{_path_segment('customer_id', customer_id)}/token"
+        resp = self.send_request("GET", url)
+        return resp.json()
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
