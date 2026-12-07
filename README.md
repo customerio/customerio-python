@@ -691,6 +691,37 @@ client.delete_snippet("footer")
 
 With the one key `Client`, the same calls are on `cio.api_client`.
 
+## Manage reporting webhooks
+
+Reporting webhooks post message and subscription events, like `email_sent` or `customer_unsubscribed`, to a URL of yours. The `APIClient` lists, gets, creates, updates and deletes them with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Each call returns the API's JSON as a dict.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+for webhook in client.list_reporting_webhooks()["reporting_webhooks"] or []:
+    print(webhook["id"], webhook["name"], webhook["disabled"])
+
+webhook = client.create_reporting_webhook(
+    {
+        "name": "Deliveries",
+        "endpoint": "https://example.com/hook",
+        "events": ["email_delivered", "email_bounced"],
+    }
+)
+client.update_reporting_webhook(webhook["id"], {"disabled": True})
+print(client.get_reporting_webhook(webhook["id"])["disabled"])
+client.delete_reporting_webhook(webhook["id"])
+```
+
+* A webhook takes `endpoint` (the URL to post to; required), `events` (the event types to post), `name`, `disabled`, `full_resolution` (`True` posts every open and click, not only unique ones) and `with_content` (`True` adds the message content to `sent` events). The dict is sent as given.
+* An enabled webhook needs at least one event, and starts posting events as soon as it is created; pass `"disabled": True` to create it without posting.
+* `update_reporting_webhook(webhook_id, updates)` changes only the fields in `updates`, and a new `events` list replaces the old one.
+* `list_reporting_webhooks()` has `None` for `reporting_webhooks` when there are none. `delete_reporting_webhook(webhook_id)` returns `None`.
+
+With the one key `Client`, the same calls are on `cio.api_client`.
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 

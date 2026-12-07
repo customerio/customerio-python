@@ -1073,6 +1073,73 @@ class APIClient(ClientBase):
     def _snippet_url(self, name):
         return f"{self.url}/v1/snippets/{_path_segment('name', name)}"
 
+    def list_reporting_webhooks(self):
+        """Return the reporting webhooks in the workspace (``{"reporting_webhooks": [...]}``).
+
+        Reporting webhooks post message and subscription events, like ``email_sent`` or
+        ``customer_unsubscribed``, to a URL of yours. Each webhook has its numeric
+        ``id``, ``name``, ``endpoint``, ``events`` and settings. ``reporting_webhooks``
+        is ``None`` when there are none.
+        """
+        resp = self.send_request("GET", self.url + "/v1/reporting_webhooks")
+        return resp.json()
+
+    def create_reporting_webhook(self, webhook):
+        """Create a reporting webhook and return it (``{"id": ..., "name": ..., ...}``).
+
+        ``webhook`` is a dict sent as given, like ``{"name": "Deliveries",
+        "endpoint": "https://example.com/hook", "events": ["email_delivered"]}``:
+
+        * ``endpoint``: the URL to post events to; a non-empty string, required.
+        * ``events``: the event types to post, like ``"email_sent"`` or
+          ``"customer_unsubscribed"``; an enabled webhook needs at least one.
+        * ``name``: the webhook's name.
+        * ``disabled``: ``True`` to create the webhook without posting events.
+        * ``full_resolution``: ``True`` to post every open and click, ``False`` (the
+          default) to post only unique ones.
+        * ``with_content``: ``True`` to add the message content to ``sent`` events, and
+          more detail to some subscription and consent events.
+
+        Unless ``disabled`` is ``True``, the webhook starts posting events to the
+        endpoint as soon as it is created.
+        """
+        if not isinstance(webhook, dict):
+            raise CustomerIOException("webhook is required")
+        endpoint = webhook.get("endpoint")
+        if not isinstance(endpoint, str) or endpoint == "":
+            raise CustomerIOException("endpoint is required")
+        resp = self.send_request("POST", self.url + "/v1/reporting_webhooks", webhook)
+        return resp.json()
+
+    def get_reporting_webhook(self, webhook_id):
+        """Return the reporting webhook with the given numeric id (``{"id": ..., ...}``)."""
+        resp = self.send_request("GET", self._reporting_webhook_url(webhook_id))
+        return resp.json()
+
+    def update_reporting_webhook(self, webhook_id, updates):
+        """Update a reporting webhook by its numeric id and return it (``{"id": ..., ...}``).
+
+        ``updates`` is a dict of the fields to change, sent as given, like
+        ``{"disabled": True}`` or ``{"events": ["email_sent", "email_bounced"]}``; it
+        takes the fields :meth:`create_reporting_webhook` takes. Only those fields
+        change, and ``events`` replaces the whole list.
+        """
+        if not isinstance(updates, dict):
+            raise CustomerIOException("updates is required")
+        url = self._reporting_webhook_url(webhook_id)
+        resp = self.send_request("PUT", url, updates)
+        return resp.json()
+
+    def delete_reporting_webhook(self, webhook_id):
+        """Delete a reporting webhook by its numeric id, which stops its events.
+
+        Returns ``None``: the API answers with no content.
+        """
+        self.send_request("DELETE", self._reporting_webhook_url(webhook_id))
+
+    def _reporting_webhook_url(self, webhook_id):
+        return f"{self.url}/v1/reporting_webhooks/{_path_segment('webhook_id', webhook_id)}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"

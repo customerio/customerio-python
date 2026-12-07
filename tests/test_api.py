@@ -1230,6 +1230,137 @@ class TestAPIClient(HTTPSTestCase):
                 self.client.delete_snippet(name)
         self.assertEqual(requests_seen, [])
 
+    def test_list_reporting_webhooks(self):
+        seen = self._expect_get("/v1/reporting_webhooks")
+        self.assertEqual(self.client.list_reporting_webhooks(), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_reporting_webhook(self):
+        seen = self._expect_get("/v1/reporting_webhooks/12")
+        self.assertEqual(self.client.get_reporting_webhook(12), {})
+        self._expect_get("/v1/reporting_webhooks/12")
+        self.assertEqual(self.client.get_reporting_webhook("12"), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_create_reporting_webhook(self):
+        requests_seen = []
+        webhook = {
+            "name": "Deliveries",
+            "endpoint": "https://example.com/hook",
+            "events": ["email_delivered", "email_bounced"],
+            "disabled": True,
+            "full_resolution": False,
+            "with_content": True,
+        }
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/reporting_webhooks",
+                    "body": webhook,
+                },
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertEqual(self.client.create_reporting_webhook(webhook), {})
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_create_reporting_webhook_requires_endpoint(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for webhook in (None, "https://example.com/hook", [("endpoint", "x")]):
+            with self.assertRaisesRegex(CustomerIOException, "^webhook is required$"):
+                self.client.create_reporting_webhook(webhook)
+        for endpoint in (None, "", 5):
+            with self.assertRaisesRegex(CustomerIOException, "^endpoint is required$"):
+                self.client.create_reporting_webhook({"endpoint": endpoint, "name": "n"})
+        with self.assertRaisesRegex(CustomerIOException, "^endpoint is required$"):
+            self.client.create_reporting_webhook({"name": "n", "events": ["email_sent"]})
+        self.assertEqual(requests_seen, [])
+
+    def test_update_reporting_webhook(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "PUT",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/reporting_webhooks/12",
+                    "body": {"name": "Bounces", "events": ["email_bounced"]},
+                },
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        updates = {"name": "Bounces", "events": ["email_bounced"]}
+        self.assertEqual(self.client.update_reporting_webhook(12, updates), {})
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_update_reporting_webhook_requires_updates(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for updates in (None, "disabled", [("disabled", True)]):
+            with self.assertRaisesRegex(CustomerIOException, "^updates is required$"):
+                self.client.update_reporting_webhook(12, updates)
+        self.assertEqual(requests_seen, [])
+
+    def test_delete_reporting_webhook(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "DELETE")
+            self.assertIsNone(request.body)
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            self.assertTrue(
+                request.url.endswith("/v1/reporting_webhooks/12"),
+                f"url: {request.url} expected suffix: /v1/reporting_webhooks/12",
+            )
+            self.assertEqual(resp.status_code, 204)
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertIsNone(self.client.delete_reporting_webhook(12))
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_delete_reporting_webhook_empty_200(self):
+        statuses = []
+        self.client.http.hooks = dict(
+            response=lambda resp, *a, **k: statuses.append(resp.status_code)
+        )
+        self.assertIsNone(self.client.delete_reporting_webhook("200"))
+        self.assertEqual(statuses, [200])
+
+    def test_delete_reporting_webhook_not_found(self):
+        with self.assertRaises(CustomerIOException) as ctx:
+            self.client.delete_reporting_webhook(404)
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_reporting_webhook_methods_require_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for webhook_id in (None, ""):
+            with self.assertRaisesRegex(CustomerIOException, "^webhook_id is required$"):
+                self.client.get_reporting_webhook(webhook_id)
+            with self.assertRaisesRegex(CustomerIOException, "^webhook_id is required$"):
+                self.client.update_reporting_webhook(webhook_id, {"disabled": True})
+            with self.assertRaisesRegex(CustomerIOException, "^webhook_id is required$"):
+                self.client.delete_reporting_webhook(webhook_id)
+        self.assertEqual(requests_seen, [])
+
+    def test_reporting_webhook_id_is_escaped(self):
+        seen = self._expect_get("/v1/reporting_webhooks/1%2F2%3F")
+        self.client.get_reporting_webhook("1/2?")
+        self.assertEqual(len(seen), 1)
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},
