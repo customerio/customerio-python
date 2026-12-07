@@ -56,6 +56,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         global request_counts
 
+        # Opt-out updates answer 204 No Content; the customer id "missing" answers 404.
+        if self.path.endswith("/optouts"):
+            content_len = int(self.headers.get("content-length", 0))
+            self.rfile.read(content_len)
+            if "/customers/missing/" in self.path:
+                response_body = bytes('{"meta":{"error":"customer not found"}}', "utf-8")
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response_body)))
+                self.end_headers()
+                self.wfile.write(response_body)
+                return
+            self.send_response(204)
+            self.end_headers()
+            return
+
         # App API updates answer with a JSON body.
         if self.path.startswith("/v1/"):
             content_len = int(self.headers.get("content-length", 0))
