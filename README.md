@@ -819,6 +819,42 @@ The API accepts one trigger request every 10 seconds across the workspace and an
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.trigger_broadcast(broadcast_id)`.
 
+## Read one-time sends
+
+You can look up your one-time sends (called newsletters in the API), their content variants, metrics and messages, using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the one-time send and of its content variants. A `language` is a code like `"fr"`; an empty string means the default language.
+
+* `list_newsletters(...)`: the one-time sends in the workspace. It takes `start` (the `next` cursor from the previous page), `limit` (up to 100) and `sort` (`"asc"` or `"desc"`).
+* `get_newsletter(newsletter_id)`: one one-time send.
+* `get_newsletter_contents(newsletter_id)`: its content variants, one per language in a multi-language message or per message in an A/B test.
+* `get_newsletter_content(newsletter_id, content_id)`: one variant.
+* `get_newsletter_language(newsletter_id, language)`: the variant in one language. The API answers 400 when there is none.
+* `get_newsletter_messages(newsletter_id, ...)`: the messages it sent. It takes `start` (the `next` cursor from the previous page), `limit`, `metric`, `start_ts`, `end_ts` and `get_tracked_responses`.
+* `get_newsletter_metrics(newsletter_id, ...)`: delivery metrics over time. It takes `period` (`"hours"`, `"days"`, `"weeks"` or `"months"`) and `steps`.
+* `get_newsletter_metrics_links(newsletter_id, ...)`: link clicks over time. It takes `period`, `steps` and `unique`, `True` to count each person's clicks once.
+* `get_newsletter_content_metrics(newsletter_id, content_id, ...)` and `get_newsletter_content_metrics_links(newsletter_id, content_id, ...)`: the same for one variant. Both take `period` and `steps`.
+
+The filters are optional keyword-only arguments, left out of the request when `None`. Each call returns the API's JSON as a dict.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+newsletter = client.list_newsletters(limit=10, sort="desc")["newsletters"][0]
+print(newsletter["id"], newsletter["name"])
+
+for content in client.get_newsletter_contents(newsletter["id"])["contents"]:
+    print(content["id"], content["language"])
+
+metrics = client.get_newsletter_metrics(newsletter["id"], period="days", steps=7)
+print(metrics["metric"]["series"])
+
+page = client.get_newsletter_messages(newsletter["id"], limit=10, metric="opened")
+print(len(page["messages"]), page.get("next"))
+```
+
+With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_newsletters()`.
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 
