@@ -732,6 +732,48 @@ class TestAPIClient(HTTPSTestCase):
         with self.assertRaises(CustomerIOException):
             self.client.get_customers_attributes([{"id": "1"}])
 
+    def test_list_segments(self):
+        seen = self._expect_get("/v1/segments")
+        self.assertEqual(self.client.list_segments(), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_segment(self):
+        seen = self._expect_get("/v1/segments/4")
+        self.assertEqual(self.client.get_segment(4), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_segment_customer_count(self):
+        seen = self._expect_get("/v1/segments/4/customer_count")
+        self.assertEqual(self.client.get_segment_customer_count("4"), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_segment_membership(self):
+        seen = self._expect_get("/v1/segments/4/membership")
+        self.assertEqual(self.client.get_segment_membership(4), {})
+
+        self._expect_get("/v1/segments/4/membership?start=MTIz&limit=500")
+        self.client.get_segment_membership(4, start="MTIz", limit=500)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_segment_used_by(self):
+        seen = self._expect_get("/v1/segments/4/used_by")
+        self.assertEqual(self.client.get_segment_used_by(4), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_segment_methods_require_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for segment_id in (None, ""):
+            for method in (
+                self.client.get_segment,
+                self.client.get_segment_customer_count,
+                self.client.get_segment_membership,
+                self.client.get_segment_used_by,
+            ):
+                with self.assertRaises(CustomerIOException):
+                    method(segment_id)
+        self.assertEqual(requests_seen, [])
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},

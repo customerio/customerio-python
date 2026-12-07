@@ -665,6 +665,54 @@ class APIClient(ClientBase):
     def _customer_url(self, customer_id):
         return f"{self.url}/v1/customers/{_path_segment('customer_id', customer_id)}"
 
+    def list_segments(self):
+        """Return the segments in the workspace (``{"segments": [...]}``).
+
+        Archived segments are left out.
+        """
+        resp = self.send_request("GET", self.url + "/v1/segments")
+        return resp.json()
+
+    def get_segment(self, segment_id):
+        """Return the segment with the given numeric id (``{"segment": {...}}``)."""
+        resp = self.send_request("GET", self._segment_url(segment_id))
+        return resp.json()
+
+    def get_segment_customer_count(self, segment_id):
+        """Return how many people are in a segment.
+
+        The response is ``{"segment_id": ..., "count": ...}``.
+        """
+        resp = self.send_request("GET", self._segment_url(segment_id) + "/customer_count")
+        return resp.json()
+
+    def get_segment_membership(self, segment_id, start=None, limit=None):
+        """Return the people in a segment, a page at a time.
+
+        The response is ``{"segment_id": ..., "identifiers": [...], "ids": [...],
+        "next": "..."}``; prefer ``identifiers``, since ``ids`` is an empty string for
+        people without an ``id``. Both filters are optional: ``start`` is the ``next``
+        cursor from a previous page (``next`` is empty on the last page), and ``limit``
+        is the page size (the API defaults to 1000 and lowers anything above 30000 to
+        30000). A page with nobody on it, such as an empty segment, has ``None`` for
+        ``ids`` and ``identifiers``.
+        """
+        query = _query_string({"start": start, "limit": limit})
+        resp = self.send_request("GET", self._segment_url(segment_id) + "/membership" + query)
+        return resp.json()
+
+    def get_segment_used_by(self, segment_id):
+        """Return the automations and one-time sends that use a segment.
+
+        The response is ``{"used_by": {"segment_id": ..., "campaigns": [...],
+        "sent_newsletters": [...], "draft_newsletters": [...]}}``, each list holding ids.
+        """
+        resp = self.send_request("GET", self._segment_url(segment_id) + "/used_by")
+        return resp.json()
+
+    def _segment_url(self, segment_id):
+        return f"{self.url}/v1/segments/{_path_segment('segment_id', segment_id)}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
