@@ -104,23 +104,42 @@ class ClientBase:
 
     def _send_json(self, method, url, data, sanitize):
         """Send ``data``, made ready by ``sanitize``, as in :meth:`send_request`."""
+        return self._send(
+            method, url, data, lambda: {"json": None if data is None else sanitize(data)}
+        )
+
+    def _send_multipart(self, method, url, fields, files):
+        """Send ``fields`` and ``files`` as a ``multipart/form-data`` body.
+
+        Errors are raised as in :meth:`send_request`; their message shows ``fields``,
+        not the file contents.
+        """
+        return self._send(method, url, fields, lambda: {"data": fields, "files": files})
+
+    def _send(self, method, url, data, request_body):
+        """Send a request with the body arguments ``request_body()`` returns.
+
+        A status outside 2xx raises :class:`CustomerIOException` with ``data`` in its
+        message; any other failure, ``request_body()`` included, is raised as a
+        :class:`CustomerIOException` chained from it.
+        """
 
         try:
-            body = None if data is None else sanitize(data)
+            body = request_body()
             if self.use_connection_pooling:
                 response = self.http.request(
                     method,
                     url=url,
-                    json=body,
                     timeout=self.timeout,
+                    **body,
                 )
             else:
                 with self._build_session() as http:
                     response = http.request(
                         method,
                         url=url,
-                        json=body,
                         timeout=self.timeout,
+                        **body,
                     )
 
             result_status = response.status_code

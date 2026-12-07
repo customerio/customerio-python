@@ -984,6 +984,38 @@ print(client.get_collection_write(collection_id, write["write"]["id"])["write"][
 client.delete_collection(collection_id)
 ```
 
+## Manage assets
+
+Assets are the images and PDFs in your workspace's asset library, organized in folders. The `APIClient` uploads, reads, renames, moves and deletes them with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Asset and folder ids are numeric.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+folder = client.create_asset_folder({"name": "Banners"})["folder"]
+
+with open("banner.png", "rb") as f:
+    asset = client.create_asset(f, "banner.png", parent_folder_id=folder["id"])["asset"]
+print(asset["path"])
+
+client.update_asset(asset["id"], {"name": "hero.png"})
+for item in client.list_assets(parent_folder_id=folder["id"])["assets"]:
+    print(item["id"], item["name"], item["size"])
+
+client.delete_asset(asset["id"])
+client.delete_asset_folder(folder["id"])
+```
+
+* `create_asset(data, filename, ...)` uploads a file as `multipart/form-data` and returns `{"asset": {...}}`, with its `id` and `path`, the URL it's served from. `data` is `bytes` or a file opened in binary mode. The API accepts BMP, JPEG, PNG and GIF images and PDFs, up to 2 MB, and images up to 4096px on a side. It takes the keyword-only `name` (defaults to `filename`), `parent_folder_id` (the root when `None`) and `content_type`, which otherwise comes from the extension of `filename`.
+* `list_assets(...)` and `list_asset_folders(...)` return a page of assets or folders with `meta.pagination` (`page`, `limit`, `total`). They take the keyword-only `parent_folder_id` (that folder and its subfolders), `direct_descendants_only` (`True` for only the direct children), `page` (from 1) and `limit` (1 to 10000, default 1000).
+* `get_asset(asset_id)` returns `{"asset": {...}}` and `get_asset_folder(folder_id)` returns `{"folder": {...}}`.
+* `create_asset_folder(folder)` takes a dict with `name` (required) and `parent_folder_id`, and returns `{"folder": {...}}`.
+* `update_asset(asset_id, updates)` and `update_asset_folder(folder_id, updates)` take a dict with `name`, `parent_folder_id` or both; a `parent_folder_id` of `None` moves it to the root. The file itself can't be changed. Both return `None`.
+* `delete_asset(asset_id)` and `delete_asset_folder(folder_id)` return `None`. An asset in use can't be deleted, and a folder only when it's empty.
+
+A missing `data`, `filename` or folder `name`, or a body that isn't a dict, raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
+
 ## Send data to the Pipelines API
 
 The `PipelinesClient` sends identify, track, page, screen, group and alias calls to the [Pipelines API](https://docs.customer.io/integrations/api/cdp/), at `cdp.customer.io` (`cdp-eu.customer.io` in the EU). It sends one request per call, with no queue or background flush.

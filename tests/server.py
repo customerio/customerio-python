@@ -80,6 +80,12 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        # Asset and asset folder deletes answer 204 No Content.
+        if self.path.startswith("/v1/assets/"):
+            self.send_response(204)
+            self.end_headers()
+            return
+
         # Collection, sync and source deletes answer 204 No Content; the collection and
         # source id 404 answer 404.
         if self.path.startswith("/v1/collections/"):
@@ -127,6 +133,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(response_body)
 
     def do_POST(self):
+        # Asset uploads and folder creates: read the body before answering.
+        if self.path.startswith("/v1/assets/"):
+            self.rfile.read(int(self.headers.get("content-length", 0)))
+
         # Collection writes and sync polls are queued and answer 202 Accepted.
         if self.path.startswith("/v1/collections/") and self.path.endswith("/writes"):
             response_body = bytes('{"write":{"id":"01JD8X4Q","state":"queued"}}', "utf-8")
@@ -183,6 +193,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(response_body)))
             self.end_headers()
             self.wfile.write(response_body)
+            return
+
+        # Asset and asset folder updates answer 204 No Content.
+        if self.path.startswith("/v1/assets/"):
+            content_len = int(self.headers.get("content-length", 0))
+            self.rfile.read(content_len)
+            self.send_response(204)
+            self.end_headers()
             return
 
         # App API updates answer with a JSON body.
