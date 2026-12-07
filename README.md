@@ -638,6 +638,35 @@ mine = client.list_activities(customer_id="jane@example.com", id_type="email")
 
 With the one key `Client`, the same call is on `cio.api_client`.
 
+## Read messages
+
+The `APIClient` also reads the deliveries (individual messages) sent across your workspace, with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Each call returns the API's JSON as a dict.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+page = client.list_messages(campaign_id=23, metric="delivered", limit=100)
+for message in page["messages"]:
+    print(message["id"], message["type"], message["metrics"])
+
+more = client.list_messages(campaign_id=23, metric="delivered", limit=100, start=page["next"])
+
+message = client.get_message(page["messages"][0]["id"])["message"]
+archived = client.get_archived_message(message["id"])["archived_message"]
+```
+
+* Every `list_messages` filter is optional and passed by keyword: `start`, `limit`, `type`, `metric`, `drafts`, `campaign_id`, `newsletter_id`, `action_id`, `start_ts`, `end_ts` and `get_tracked_responses`.
+* Send at most one of `campaign_id`, `newsletter_id` and `action_id`.
+* `drafts=True` returns drafts instead of sent messages.
+* `start_ts` and `end_ts` are Unix timestamps. The API searches 6 months at most, the most recent 6 months by default.
+* The call returns `next`; pass it back as `start` for the next page. Pages hold 50 messages by default and up to 1000 with `limit`.
+* `get_tracked_responses=True` adds in-app survey responses, on `list_messages` and `get_message`.
+* `get_archived_message` returns the copy of what was sent. The API allows 100 of these calls a day by default.
+
+With the one key `Client`, the same calls are on `cio.api_client`.
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 

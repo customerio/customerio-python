@@ -948,6 +948,76 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", self.url + "/v1/activities" + query)
         return resp.json()
 
+    def list_messages(
+        self,
+        *,
+        start=None,
+        limit=None,
+        type=None,
+        metric=None,
+        drafts=None,
+        campaign_id=None,
+        newsletter_id=None,
+        action_id=None,
+        start_ts=None,
+        end_ts=None,
+        get_tracked_responses=None,
+    ):
+        """Return the deliveries (individual messages) across the workspace, a page at a time.
+
+        The response is ``{"messages": [...], "next": "..."}``. All filters are
+        optional and keyword-only: ``start`` is the ``next`` cursor from a previous
+        page, ``limit`` is the page size (the API defaults to 50 and allows up to
+        1000), ``type`` is a channel such as ``"email"`` or ``"push"``, and ``metric``
+        (such as ``"delivered"``) keeps the deliveries with that metric.
+        ``drafts=True`` returns drafts (messages not sent yet) instead of sent ones.
+        ``campaign_id``, ``newsletter_id`` and ``action_id`` keep the deliveries of one
+        campaign, newsletter or action; send at most one of them, or the API answers
+        400. ``start_ts`` and ``end_ts`` are Unix timestamps; the API searches six
+        months at most, the most recent six months by default.
+        ``get_tracked_responses=True`` adds in-app survey responses to each delivery.
+        """
+        query = _query_string(
+            {
+                "start": start,
+                "limit": limit,
+                "type": type,
+                "metric": metric,
+                "drafts": drafts,
+                "campaign_id": campaign_id,
+                "newsletter_id": newsletter_id,
+                "action_id": action_id,
+                "start_ts": start_ts,
+                "end_ts": end_ts,
+                "get_tracked_responses": get_tracked_responses,
+            }
+        )
+        resp = self.send_request("GET", self.url + "/v1/messages" + query)
+        return resp.json()
+
+    def get_message(self, message_id, *, get_tracked_responses=None):
+        """Return one delivery (``{"message": {...}}``) with its metrics.
+
+        ``message_id`` is the delivery id, such as the ``id`` of an item from
+        :meth:`list_messages`. ``get_tracked_responses=True`` (keyword-only) adds the
+        delivery's in-app survey responses.
+        """
+        query = _query_string({"get_tracked_responses": get_tracked_responses})
+        resp = self.send_request("GET", self._message_url(message_id) + query)
+        return resp.json()
+
+    def get_archived_message(self, message_id):
+        """Return the archived copy of a delivery (``{"archived_message": {...}}``).
+
+        The copy holds what was sent, such as the recipient, subject and body. The
+        API allows 100 of these calls per day by default and answers 429 past that.
+        """
+        resp = self.send_request("GET", self._message_url(message_id) + "/archived_message")
+        return resp.json()
+
+    def _message_url(self, message_id):
+        return f"{self.url}/v1/messages/{_path_segment('message_id', message_id)}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
