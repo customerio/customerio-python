@@ -1987,6 +1987,218 @@ class TestAPIClient(HTTPSTestCase):
         self.client.get_newsletter_content_metrics_links("1/2?", "3/4")
         self.assertEqual(len(seen), 1)
 
+    def _expect_post(self, url_suffix, body):
+        """Checks the next requests are POSTs to ``url_suffix`` with ``body``."""
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": url_suffix,
+                    "body": body,
+                },
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        return requests_seen
+
+    def _expect_delete(self, url_suffix):
+        """Checks the next requests are body-less DELETEs to ``url_suffix`` answered 204."""
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "DELETE")
+            self.assertIsNone(request.body)
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            self.assertTrue(
+                request.url.endswith(url_suffix),
+                f"url: {request.url} expected suffix: {url_suffix}",
+            )
+            self.assertEqual(resp.status_code, 204)
+
+        self.client.http.hooks = dict(response=check_request)
+        return requests_seen
+
+    def test_get_newsletter_test_groups(self):
+        seen = self._expect_get("/v1/newsletters/7/test_groups")
+        self.assertEqual(self.client.get_newsletter_test_groups(7), {})
+        self.client.get_newsletter_test_groups("7")
+        self.assertEqual(len(seen), 2)
+
+    def test_get_newsletter_test_group_language(self):
+        seen = self._expect_get("/v1/newsletters/7/test_group/2/language/pt-BR")
+        self.assertEqual(self.client.get_newsletter_test_group_language(7, 2, "pt-BR"), {})
+
+        # An empty language selects the group's default language; test group 0 is valid.
+        seen_default = self._expect_get("/v1/newsletters/7/test_group/0/language/")
+        self.client.get_newsletter_test_group_language(7, 0, "")
+
+        seen_escaped = self._expect_get("/v1/newsletters/7/test_group/2/language/a%2Fb%3F")
+        self.client.get_newsletter_test_group_language(7, 2, "a/b?")
+        self.assertEqual((len(seen), len(seen_default), len(seen_escaped)), (1, 1, 1))
+
+    def test_update_newsletter_content(self):
+        content = {"subject": "This week", "body": "<p>Hello</p>", "from_id": 3}
+        seen = self._expect_put("/v1/newsletters/7/contents/31", content)
+        self.assertEqual(self.client.update_newsletter_content(7, 31, content), {})
+        self.client.update_newsletter_content("7", "31", content)
+
+        seen_one = self._expect_put("/v1/newsletters/7/contents/31", {"subject": "Hi"})
+        self.client.update_newsletter_content(7, 31, {"subject": "Hi"})
+        self.assertEqual((len(seen), len(seen_one)), (2, 1))
+
+    def test_create_newsletter_language(self):
+        content = {"language": "fr", "subject": "Bonjour", "body": "<p>Salut</p>"}
+        seen = self._expect_post("/v1/newsletters/7/language", content)
+        self.assertEqual(self.client.create_newsletter_language(7, content), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_update_newsletter_language(self):
+        content = {"subject": "Bonjour"}
+        seen = self._expect_put("/v1/newsletters/7/language/pt-BR", content)
+        self.assertEqual(self.client.update_newsletter_language(7, "pt-BR", content), {})
+
+        # An empty language updates the default language.
+        seen_default = self._expect_put("/v1/newsletters/7/language/", content)
+        self.client.update_newsletter_language(7, "", content)
+
+        seen_escaped = self._expect_put("/v1/newsletters/7/language/a%2Fb%3F", content)
+        self.client.update_newsletter_language(7, "a/b?", content)
+        self.assertEqual((len(seen), len(seen_default), len(seen_escaped)), (1, 1, 1))
+
+    def test_delete_newsletter_language(self):
+        seen = self._expect_delete("/v1/newsletters/7/language/pt-BR")
+        self.assertIsNone(self.client.delete_newsletter_language(7, "pt-BR"))
+
+        seen_escaped = self._expect_delete("/v1/newsletters/7/language/a%2Fb%3F")
+        self.client.delete_newsletter_language("7", "a/b?")
+        self.assertEqual((len(seen), len(seen_escaped)), (1, 1))
+
+    def test_create_newsletter_test_group(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "POST")
+            self.assertIsNone(request.body)
+            self.assertNotIn("Content-Type", request.headers)
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            self.assertTrue(
+                request.url.endswith("/v1/newsletters/7/test_groups"),
+                f"url: {request.url} expected suffix: /v1/newsletters/7/test_groups",
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertEqual(self.client.create_newsletter_test_group(7), {})
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_create_newsletter_test_group_language(self):
+        content = {"language": "fr", "subject": "Bonjour", "body": "<p>Salut</p>"}
+        seen = self._expect_post("/v1/newsletters/7/test_group/2/language", content)
+        self.assertEqual(self.client.create_newsletter_test_group_language(7, 2, content), {})
+
+        seen_zero = self._expect_post("/v1/newsletters/7/test_group/0/language", content)
+        self.client.create_newsletter_test_group_language("7", 0, content)
+        self.assertEqual((len(seen), len(seen_zero)), (1, 1))
+
+    def test_update_newsletter_test_group_language(self):
+        content = {"subject": "Bonjour"}
+        seen = self._expect_put("/v1/newsletters/7/test_group/2/language/pt-BR", content)
+        result = self.client.update_newsletter_test_group_language(7, 2, "pt-BR", content)
+        self.assertEqual(result, {})
+
+        # An empty language updates the group's default language.
+        seen_default = self._expect_put("/v1/newsletters/7/test_group/2/language/", content)
+        self.client.update_newsletter_test_group_language(7, 2, "", content)
+
+        seen_escaped = self._expect_put("/v1/newsletters/7/test_group/2/language/a%2Fb%3F", content)
+        self.client.update_newsletter_test_group_language(7, 2, "a/b?", content)
+        self.assertEqual((len(seen), len(seen_default), len(seen_escaped)), (1, 1, 1))
+
+    def test_delete_newsletter_test_group_language(self):
+        seen = self._expect_delete("/v1/newsletters/7/test_group/2/language/pt-BR")
+        self.assertIsNone(self.client.delete_newsletter_test_group_language(7, 2, "pt-BR"))
+
+        seen_zero = self._expect_delete("/v1/newsletters/7/test_group/0/language/a%2Fb%3F")
+        self.client.delete_newsletter_test_group_language("7", 0, "a/b?")
+        self.assertEqual((len(seen), len(seen_zero)), (1, 1))
+
+    def test_newsletter_variant_ids_are_escaped(self):
+        content = {"body": "x"}
+        seen = self._expect_put("/v1/newsletters/1%2F2%3F/contents/3%2F4", content)
+        self.client.update_newsletter_content("1/2?", "3/4", content)
+
+        seen_group = self._expect_put(
+            "/v1/newsletters/1%2F2%3F/test_group/3%2F4/language/fr", content
+        )
+        self.client.update_newsletter_test_group_language("1/2?", "3/4", "fr", content)
+
+        seen_delete = self._expect_delete("/v1/newsletters/1%2F2%3F/test_group/3%2F4/language/fr")
+        self.client.delete_newsletter_test_group_language("1/2?", "3/4", "fr")
+        self.assertEqual((len(seen), len(seen_group), len(seen_delete)), (1, 1, 1))
+
+    def test_newsletter_variant_methods_require_args(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        c = self.client
+        content = {"language": "fr", "subject": "Bonjour", "body": "x"}
+        for missing in (None, ""):
+            for method, args in (
+                (c.get_newsletter_test_groups, (missing,)),
+                (c.get_newsletter_test_group_language, (missing, 2, "fr")),
+                (c.update_newsletter_content, (missing, 31, content)),
+                (c.create_newsletter_language, (missing, content)),
+                (c.update_newsletter_language, (missing, "fr", content)),
+                (c.delete_newsletter_language, (missing, "fr")),
+                (c.create_newsletter_test_group, (missing,)),
+                (c.create_newsletter_test_group_language, (missing, 2, content)),
+                (c.update_newsletter_test_group_language, (missing, 2, "fr", content)),
+                (c.delete_newsletter_test_group_language, (missing, 2, "fr")),
+            ):
+                with self.assertRaisesRegex(CustomerIOException, "^newsletter_id is required$"):
+                    method(*args)
+            with self.assertRaisesRegex(CustomerIOException, "^content_id is required$"):
+                c.update_newsletter_content(7, missing, content)
+            for method, args in (
+                (c.get_newsletter_test_group_language, (7, missing, "fr")),
+                (c.create_newsletter_test_group_language, (7, missing, content)),
+                (c.update_newsletter_test_group_language, (7, missing, "fr", content)),
+                (c.delete_newsletter_test_group_language, (7, missing, "fr")),
+            ):
+                with self.assertRaisesRegex(CustomerIOException, "^test_group_id is required$"):
+                    method(*args)
+            # The default language can't be deleted, so the deletes refuse an empty one.
+            with self.assertRaisesRegex(CustomerIOException, "^language is required$"):
+                c.delete_newsletter_language(7, missing)
+            with self.assertRaisesRegex(CustomerIOException, "^language is required$"):
+                c.delete_newsletter_test_group_language(7, 2, missing)
+        for method, args in (
+            (c.get_newsletter_test_group_language, (7, 2, None)),
+            (c.update_newsletter_language, (7, None, content)),
+            (c.update_newsletter_test_group_language, (7, 2, None, content)),
+        ):
+            with self.assertRaisesRegex(CustomerIOException, "^language is required$"):
+                method(*args)
+        for not_a_dict in (None, "body", [("body", "x")]):
+            for method, args in (
+                (c.update_newsletter_content, (7, 31, not_a_dict)),
+                (c.create_newsletter_language, (7, not_a_dict)),
+                (c.update_newsletter_language, (7, "fr", not_a_dict)),
+                (c.create_newsletter_test_group_language, (7, 2, not_a_dict)),
+                (c.update_newsletter_test_group_language, (7, 2, "fr", not_a_dict)),
+            ):
+                with self.assertRaisesRegex(CustomerIOException, "^content must be a dict$"):
+                    method(*args)
+        self.assertEqual(requests_seen, [])
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},
