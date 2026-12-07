@@ -3,6 +3,7 @@ Implements the client that interacts with Customer.io's App API using app keys.
 """
 
 import base64
+import json
 from urllib.parse import quote, urlencode
 
 from .client_base import ClientBase, CustomerIOException
@@ -49,6 +50,21 @@ def _snippet_body(name, value):
         if not isinstance(given, str) or given == "":
             raise CustomerIOException(f"{field} is required")
     return {"name": name, "value": value}
+
+
+def _json_lines(content):
+    """Parse a JSON Lines body, one JSON value per line, into a list.
+
+    Blank lines and ``null`` values are skipped, so an empty body or ``null`` gives
+    ``[]``.
+    """
+    rows = []
+    for line in content.splitlines():
+        if line.strip():
+            row = json.loads(line)
+            if row is not None:
+                rows.append(row)
+    return rows
 
 
 COMMON_MESSAGE_FIELD_MAP = {
@@ -1840,6 +1856,129 @@ class APIClient(ClientBase):
         language_segment = quote(str(language), safe="")
         test_group_url = self._newsletter_test_group_url(newsletter_id, test_group_id)
         return f"{test_group_url}/language/{language_segment}"
+
+    def list_collections(self):
+        """Return the collections in the workspace (``{"collections": [...]}``).
+
+        Collections are tables of data, like a product catalog, that messages can
+        use. Each one has its numeric ``id``, ``name`` and ``schema``; read its rows
+        with :meth:`get_collection_content`. ``collections`` is ``None`` when there
+        are none.
+        """
+        resp = self.send_request("GET", self.url + "/v1/collections")
+        return resp.json()
+
+    def get_collection(self, collection_id):
+        """Return a collection by its numeric id (``{"collection": {...}}``).
+
+        The response has the collection's ``name`` and ``schema``, without its rows.
+        """
+        resp = self.send_request("GET", self._collection_url(collection_id))
+        return resp.json()
+
+    def get_collection_content(self, collection_id, *, keys=None, cursor=None, limit=None):
+        """Return a collection's rows as ``{"rows": [...], "next_cursor": "..."}``.
+
+        All options are optional and keyword-only:
+
+        * ``keys``: a non-empty list of the keys (strings) of the rows to read, for a
+          collection with a key field. Rows come back in the order of ``keys``, and
+          keys that match no row are left out. Each key is sent as its own ``keys``
+          query parameter.
+        * ``limit``: the most rows in a page, 1 to 1000 (the API's default). A page
+          holds up to 4 MB of rows, so it can hold fewer.
+        * ``cursor``: the ``next_cursor`` from the previous page; leave it out to
+          read the first page.
+
+        ``next_cursor`` is absent on the last page and on reads by key. The API
+        answers 409 when the collection's rows were replaced since the cursor was
+        read; start again without one.
+
+        Without options it reads the whole collection, which the API answers as JSON
+        Lines, one row per line, not as one JSON document. This method parses those
+        lines and returns them in the same shape, ``{"rows": [...]}`` without
+        ``next_cursor``, so ``rows`` is ``[]`` for a collection with no rows. The API
+        answers 400 when the collection is too large to read whole; page through it
+        with ``limit`` and ``cursor`` instead.
+
+        An empty ``keys`` list, or a key that isn't a non-empty string, raises
+        :class:`CustomerIOException` before anything is sent: leaving ``keys`` out
+        reads the whole collection instead of no rows.
+        """
+        url = self._collection_url(collection_id) + "/content"
+        if keys is not None and (
+            not isinstance(keys, (list, tuple))
+            or not keys
+            or not all(isinstance(key, str) and key != "" for key in keys)
+        ):
+            raise CustomerIOException("keys must be a non-empty list of non-empty strings")
+        query = _query_string({"cursor": cursor, "limit": limit})
+        if keys is not None:
+            keys_query = urlencode([("keys", key) for key in keys])
+            query = f"?{keys_query}&{query[1:]}" if query else f"?{keys_query}"
+        resp = self.send_request("GET", url + query)
+        if query:
+            return resp.json()
+        return {"rows": _json_lines(resp.content)}
+
+    def get_collection_write(self, collection_id, write_id):
+        """Return the result of a write to a collection (``{"write": {...}}``).
+
+        ``write_id`` is the write's ``id``, a string, as returned when the write was
+        submitted. The result has the write's ``state`` and, when it failed, why.
+        Each result is kept for 24 hours; the API answers 404 after that, or for an
+        id it doesn't know.
+        """
+        write_segment = _path_segment("write_id", write_id)
+        url = f"{self._collection_url(collection_id)}/writes/{write_segment}"
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_collection_sync(self, collection_id):
+        """Return a collection's sync from a collection source (``{"sync": {...}}``).
+
+        The sync includes the last file loaded and the last error. The API answers
+        404 when the collection has no sync.
+        """
+        resp = self.send_request("GET", self._collection_url(collection_id) + "/sync")
+        return resp.json()
+
+    def get_collection_sync_rejects(self, collection_id, *, cursor=None, limit=None):
+        """Return the rows of a collection's synced files that couldn't be loaded.
+
+        The response is ``{"rejects": [...], "next_cursor": "..."}``, sorted by file
+        and then by row, with ``next_cursor`` absent on the last page. Rejected rows
+        are kept for 90 days. Both options are optional and keyword-only: ``cursor``
+        is the ``next_cursor`` from the previous page, and ``limit`` is the most rows
+        in a page, 1 to 1000 (default 100). The API answers 404 when the collection
+        has no sync.
+        """
+        query = _query_string({"cursor": cursor, "limit": limit})
+        url = self._collection_url(collection_id) + "/sync/rejects" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def list_collection_sources(self):
+        """Return the collection sources in the workspace (``{"sources": [...]}``).
+
+        A source is a cloud storage bucket connected to load collection rows from. A
+        source's credentials are never returned.
+        """
+        resp = self.send_request("GET", self.url + "/v1/collections/sources")
+        return resp.json()
+
+    def get_collection_source(self, source_id):
+        """Return a collection source by its ``id``, a string (``{"source": {...}}``).
+
+        The source comes without its credentials. The API answers 404 when the
+        workspace has no source with that id.
+        """
+        source_segment = _path_segment("source_id", source_id)
+        resp = self.send_request("GET", f"{self.url}/v1/collections/sources/{source_segment}")
+        return resp.json()
+
+    def _collection_url(self, collection_id):
+        return f"{self.url}/v1/collections/{_path_segment('collection_id', collection_id)}"
 
     def _build_session(self):
         session = super()._build_session()

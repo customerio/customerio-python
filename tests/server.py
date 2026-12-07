@@ -22,6 +22,15 @@ def create_ssl_context():
 
 request_counts = {}
 
+COLLECTION_CONTENT = {
+    "/v1/collections/3/content": (
+        '{"sku":"A-1","price":1}\n{"sku":"A-2","price":2}\n\n{"sku":"A-3","tags":["a","b"]}\n'
+    ),
+    "/v1/collections/4/content": "null",
+    "/v1/collections/5/content": "",
+    "/v1/collections/6/content": '{"sku":"A-1","note":"caf\u00e9"}',
+}
+
 
 class Handler(BaseHTTPRequestHandler):
     """Handler definition for the testing server instance.
@@ -76,6 +85,25 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        # Whole-collection reads answer JSON Lines, one row per line, or null for a
+        # collection with no rows; the collection and source id 404 answer 404.
+        if self.path.startswith(("/v1/collections/404", "/v1/collections/sources/404")):
+            response_body = bytes('{"errors":[{"detail":"not found","status":"404"}]}', "utf-8")
+            self.send_response(404)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+        if self.path in COLLECTION_CONTENT:
+            response_body = bytes(COLLECTION_CONTENT[self.path], "utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+
         response_body = bytes("{}", "utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
