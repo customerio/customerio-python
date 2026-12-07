@@ -2043,8 +2043,11 @@ class APIClient(ClientBase):
 
         ``content`` is a list of row dicts, sent as a JSON array, like
         ``[{"sku": "A-100", "price": 19}]``; include every row to keep. The response
-        has the collection's updated ``schema``. A ``content`` that isn't a list
-        raises :class:`CustomerIOException` before anything is sent.
+        has the collection's updated ``schema``. A replace that doesn't finish in time
+        is queued: the API answers 202 with
+        ``{"collection": {...}, "write": {"id": ..., "state": ...}}``, returned as
+        given, and :meth:`get_collection_write` reads the result. A ``content`` that
+        isn't a list raises :class:`CustomerIOException` before anything is sent.
         """
         if not isinstance(content, list):
             raise CustomerIOException("content must be a list")

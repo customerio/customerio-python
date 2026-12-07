@@ -171,6 +171,20 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        # A collection content replace that doesn't finish in time is queued: 202 Accepted.
+        if self.path == "/v1/collections/202/content":
+            content_len = int(self.headers.get("content-length", 0))
+            self.rfile.read(content_len)
+            response_body = bytes(
+                '{"collection":{"id":202},"write":{"id":"01JD8X4Q","state":"queued"}}', "utf-8"
+            )
+            self.send_response(202)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+
         # App API updates answer with a JSON body.
         if self.path.startswith("/v1/"):
             content_len = int(self.headers.get("content-length", 0))
