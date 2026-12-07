@@ -40,6 +40,17 @@ def _query_string(params):
     return f"?{urlencode(query)}" if query else ""
 
 
+def _snippet_body(name, value):
+    """Return the ``{"name": ..., "value": ...}`` body for a snippet create or update.
+
+    Raises :class:`CustomerIOException` when either is not a non-empty string.
+    """
+    for field, given in (("name", name), ("value", value)):
+        if not isinstance(given, str) or given == "":
+            raise CustomerIOException(f"{field} is required")
+    return {"name": name, "value": value}
+
+
 COMMON_MESSAGE_FIELD_MAP = {
     "transactional_message_id": "transactional_message_id",
     "identifiers": "identifiers",
@@ -1017,6 +1028,50 @@ class APIClient(ClientBase):
 
     def _message_url(self, message_id):
         return f"{self.url}/v1/messages/{_path_segment('message_id', message_id)}"
+
+    def list_snippets(self):
+        """Return the snippets in the workspace (``{"snippets": [...]}``).
+
+        Snippets are pieces of reusable content, like a common footer for your emails.
+        Each snippet has its ``name``, ``value`` and ``updated_at`` (a Unix timestamp).
+        """
+        resp = self.send_request("GET", self.url + "/v1/snippets")
+        return resp.json()
+
+    def create_snippet(self, name, value):
+        """Create a snippet and return it (``{"snippet": {...}}``).
+
+        ``name`` is the snippet's unique name and ``value`` its content, in plain text
+        or Liquid; both are required strings, and the API trims leading and trailing
+        whitespace from them. The API answers 422 when a snippet with that name
+        already exists, when either is blank, or when the Liquid in ``value`` doesn't
+        validate.
+        """
+        body = _snippet_body(name, value)
+        resp = self.send_request("POST", self.url + "/v1/snippets", body)
+        return resp.json()
+
+    def update_snippet(self, name, value):
+        """Create or update the snippet with that name and return it (``{"snippet": {...}}``).
+
+        When no snippet has ``name``, this creates one; otherwise the existing snippet
+        gets the new ``value``. Takes ``name`` and ``value`` like :meth:`create_snippet`.
+        """
+        body = _snippet_body(name, value)
+        resp = self.send_request("PUT", self.url + "/v1/snippets", body)
+        return resp.json()
+
+    def delete_snippet(self, name):
+        """Delete a snippet by its name.
+
+        Only a snippet that is not in use can be deleted: the API answers 400 for a
+        snippet that is in use, and 404 for one that doesn't exist. Returns ``None``:
+        the API answers 204 No Content.
+        """
+        self.send_request("DELETE", self._snippet_url(name))
+
+    def _snippet_url(self, name):
+        return f"{self.url}/v1/snippets/{_path_segment('name', name)}"
 
     def _build_session(self):
         session = super()._build_session()
