@@ -203,6 +203,24 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(response_body)
             return
 
+        # Data index updates answer 204 No Content; an item without a name answers 422.
+        if self.path.startswith("/v1/data_index/"):
+            body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
+            items = next(iter(body.values()))
+            if any("name" not in item for item in items):
+                response_body = bytes(
+                    '{"errors":[{"detail":"name is required","status":"422"}]}', "utf-8"
+                )
+                self.send_response(422)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response_body)))
+                self.end_headers()
+                self.wfile.write(response_body)
+                return
+            self.send_response(204)
+            self.end_headers()
+            return
+
         response_body = bytes("{}", "utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")

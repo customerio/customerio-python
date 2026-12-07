@@ -2574,6 +2574,62 @@ class APIClient(ClientBase):
     def _suppressed_address_url(self, suppression_type, email):
         return f"{self._suppression_url(suppression_type)}/{_path_segment('email', email)}"
 
+    def batch_update_attributes(self, attributes):
+        """Add attributes to the data index, or update the ones it has, up to 100 at a time.
+
+        ``attributes`` is a non-empty list of dicts, sent as given as
+        ``{"attributes": [...]}``:
+
+        * ``name``: the attribute's name; required.
+        * ``description``: what the attribute means, up to 255 characters; optional.
+          It helps Customer.io's AI tools understand your data.
+        * ``privacy_level``: ``0`` (not sensitive) or ``1`` (sensitive); optional. Only
+          accounts with sensitive attributes, a Premium plan feature, can set it; for
+          other accounts the API refuses it.
+
+        A call adds the names the data index doesn't have yet and updates the ones it
+        has. A new attribute shows in the Data Index once a person has it. This
+        describes attributes; to set them on people, use the Track or Pipelines API.
+
+        The API answers 422, raised as :class:`CustomerIOException` with that
+        ``status_code``, for more than 100 items, an item without a ``name``, a
+        ``description`` over 255 characters or a refused ``privacy_level``. An
+        ``attributes`` that isn't a non-empty list of dicts raises
+        :class:`CustomerIOException` before anything is sent. Returns ``None``: the API
+        answers 204 No Content.
+        """
+        self._batch_update_data_index("attributes", attributes)
+
+    def batch_update_events(self, events):
+        """Add events to the data index, or update the ones it has, up to 100 at a time.
+
+        ``events`` is a non-empty list of dicts, sent as given as ``{"events": [...]}``:
+
+        * ``name``: the event's name; required.
+        * ``description``: what the event means, up to 255 characters; optional. It
+          helps Customer.io's AI tools understand your data.
+
+        A call adds the names the data index doesn't have yet and updates the ones it
+        has. A new event shows in the Data Index once a person has performed it. This
+        describes events; to send them, use the Track or Pipelines API.
+
+        The API answers 422, raised as :class:`CustomerIOException` with that
+        ``status_code``, for more than 100 items, an item without a ``name`` or a
+        ``description`` over 255 characters. An ``events`` that isn't a non-empty list
+        of dicts raises :class:`CustomerIOException` before anything is sent. Returns
+        ``None``: the API answers 204 No Content.
+        """
+        self._batch_update_data_index("events", events)
+
+    def _batch_update_data_index(self, kind, items):
+        if (
+            not isinstance(items, list)
+            or not items
+            or not all(isinstance(item, dict) for item in items)
+        ):
+            raise CustomerIOException(f"{kind} must be a non-empty list of dicts")
+        self.send_request("POST", f"{self.url}/v1/data_index/{kind}", {kind: items})
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"

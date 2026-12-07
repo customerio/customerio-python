@@ -3134,6 +3134,74 @@ class TestAPIClient(HTTPSTestCase):
                     method(*args)
         self.assertEqual(requests_seen, [])
 
+    def test_batch_update_attributes(self):
+        attributes = [
+            {"name": "plan", "description": "Subscription plan"},
+            {"name": "ssn", "privacy_level": 1},
+            {"name": "total", "object_type_id": 1},
+        ]
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/data_index/attributes",
+                    "body": {"attributes": attributes},
+                },
+            )
+            self.assertEqual(resp.status_code, 204)
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertIsNone(self.client.batch_update_attributes(attributes))
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_batch_update_events(self):
+        events = [{"name": "purchase", "description": "Completed a purchase"}, {"name": "login"}]
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/data_index/events",
+                    "body": {"events": events},
+                },
+            )
+            self.assertEqual(resp.status_code, 204)
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertIsNone(self.client.batch_update_events(events))
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_batch_update_data_index_error_status(self):
+        for method in (self.client.batch_update_attributes, self.client.batch_update_events):
+            with self.assertRaises(CustomerIOException) as ctx:
+                method([{"description": "no name"}])
+            self.assertEqual(ctx.exception.status_code, 422)
+
+    def test_batch_update_data_index_requires_list_of_dicts(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for method, name in (
+            (self.client.batch_update_attributes, "attributes"),
+            (self.client.batch_update_events, "events"),
+        ):
+            for items in (None, [], {"name": "plan"}, ["plan"], [{"name": "plan"}, None]):
+                with self.assertRaisesRegex(
+                    CustomerIOException, f"^{name} must be a non-empty list of dicts$"
+                ):
+                    method(items)
+        self.assertEqual(requests_seen, [])
+
 
 if __name__ == "__main__":
     unittest.main()

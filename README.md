@@ -1118,6 +1118,24 @@ client.delete_suppression("bounces", "person@example.com")
 
 Each suppression has `created` (a Unix timestamp), `email`, `reason` and `status`, and `category` is `"bounces"` or `"spam_reports"`. Only `"bounces"` and `"spam_reports"` can be added or removed. The API answers 400 for a write to another type or a domain list of another type, and 404 for a domain that isn't one of your sending domains, raised as `CustomerIOException` with that `status_code`. A missing argument raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
 
+## Describe attributes and events in the data index
+
+The `APIClient` adds attributes and events to your workspace's data index, or updates the ones it has, with a description of what each means. Descriptions help Customer.io's AI tools understand your data. These calls describe your data; to set attributes on people or send events, use the Track or Pipelines API.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+client.batch_update_attributes([{"name": "plan", "description": "The person's plan."}])
+client.batch_update_events([{"name": "purchase_completed", "description": "A paid order."}])
+```
+
+* `batch_update_attributes(attributes)` takes a list of dicts with `name` (required), `description` (optional, up to 255 characters) and `privacy_level` (optional: `0` not sensitive, `1` sensitive). Only accounts with sensitive attributes, a Premium plan feature, can set `privacy_level`; for other accounts the API refuses it.
+* `batch_update_events(events)` takes a list of dicts with `name` (required) and `description` (optional, up to 255 characters).
+
+Each call takes 1 to 100 items, adds the names the data index doesn't have yet and updates the ones it has, and returns `None` (the API answers 204 No Content). A new attribute or event shows in the Data Index once a person has the attribute or performs the event. The API answers 422 for more than 100 items, an item without a `name`, a `description` over 255 characters or a refused `privacy_level`, raised as `CustomerIOException` with that `status_code`. A list that is empty or holds something other than dicts raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
+
 ## Send data to the Pipelines API
 
 The `PipelinesClient` sends identify, track, page, screen, group and alias calls to the [Pipelines API](https://docs.customer.io/integrations/api/cdp/), at `cdp.customer.io` (`cdp-eu.customer.io` in the EU). It sends one request per call, with no queue or background flush.
