@@ -1560,6 +1560,83 @@ class TestAPIClient(HTTPSTestCase):
         self.client.get_campaign_action("1/2?", "3/4")
         self.assertEqual(len(seen), 1)
 
+    def _expect_put(self, url_suffix, body):
+        """Checks the next requests are PUTs to ``url_suffix`` with ``body``."""
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "PUT",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": url_suffix,
+                    "body": body,
+                },
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        return requests_seen
+
+    def test_update_campaign_action(self):
+        content = {"subject": "Welcome", "body": "<p>Hello</p>", "sending_state": "draft"}
+        seen = self._expect_put("/v1/campaigns/5/actions/21", content)
+        self.assertEqual(self.client.update_campaign_action(5, 21, content), {})
+        self.client.update_campaign_action("5", "21", content)
+
+        webhook = {"url": "https://example.com/hook", "method": "POST", "headers": []}
+        seen_webhook = self._expect_put("/v1/campaigns/5/actions/21", webhook)
+        self.client.update_campaign_action(5, 21, webhook)
+        self.assertEqual((len(seen), len(seen_webhook)), (2, 1))
+
+    def test_update_campaign_action_language(self):
+        content = {"subject": "Bienvenue"}
+        seen = self._expect_put("/v1/campaigns/5/actions/21/language/pt-BR", content)
+        self.assertEqual(self.client.update_campaign_action_language(5, 21, "pt-BR", content), {})
+
+        # An empty language updates the default language.
+        seen_default = self._expect_put("/v1/campaigns/5/actions/21/language/", content)
+        self.client.update_campaign_action_language(5, 21, "", content)
+
+        seen_escaped = self._expect_put("/v1/campaigns/5/actions/21/language/a%2Fb%3F", content)
+        self.client.update_campaign_action_language(5, 21, "a/b?", content)
+        self.assertEqual((len(seen), len(seen_default), len(seen_escaped)), (1, 1, 1))
+
+    def test_update_campaign_action_ids_are_escaped(self):
+        content = {"body": "x"}
+        seen = self._expect_put("/v1/campaigns/1%2F2%3F/actions/3%2F4", content)
+        self.client.update_campaign_action("1/2?", "3/4", content)
+
+        seen_language = self._expect_put(
+            "/v1/campaigns/1%2F2%3F/actions/3%2F4/language/fr", content
+        )
+        self.client.update_campaign_action_language("1/2?", "3/4", "fr", content)
+        self.assertEqual((len(seen), len(seen_language)), (1, 1))
+
+    def test_update_campaign_action_requires_args(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        content = {"body": "x"}
+        for missing in (None, ""):
+            with self.assertRaisesRegex(CustomerIOException, "^campaign_id is required$"):
+                self.client.update_campaign_action(missing, 21, content)
+            with self.assertRaisesRegex(CustomerIOException, "^action_id is required$"):
+                self.client.update_campaign_action(5, missing, content)
+            with self.assertRaisesRegex(CustomerIOException, "^campaign_id is required$"):
+                self.client.update_campaign_action_language(missing, 21, "fr", content)
+            with self.assertRaisesRegex(CustomerIOException, "^action_id is required$"):
+                self.client.update_campaign_action_language(5, missing, "fr", content)
+        with self.assertRaisesRegex(CustomerIOException, "^language is required$"):
+            self.client.update_campaign_action_language(5, 21, None, content)
+        for not_a_dict in (None, "body", [("body", "x")]):
+            with self.assertRaisesRegex(CustomerIOException, "^content must be a dict$"):
+                self.client.update_campaign_action(5, 21, not_a_dict)
+            with self.assertRaisesRegex(CustomerIOException, "^content must be a dict$"):
+                self.client.update_campaign_action_language(5, 21, "fr", not_a_dict)
+        self.assertEqual(requests_seen, [])
+
     def _expect_trigger(self, body):
         """Checks the next requests are trigger POSTs to broadcast 7 with ``body``."""
         requests_seen = []

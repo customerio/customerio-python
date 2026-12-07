@@ -1334,6 +1334,34 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", url)
         return resp.json()
 
+    def update_campaign_action(self, campaign_id, action_id, content):
+        """Change the content of a campaign action and return it (``{"action": {...}}``).
+
+        ``content`` is a dict of the fields to change, such as ``subject``, ``body``,
+        ``preheader_text`` or ``sending_state`` (``"automatic"``, ``"draft"`` or
+        ``"off"``); a webhook action also takes ``url``, ``method`` and ``headers``. Only
+        the fields you send change. Content made with Design Studio, other than SMS, is
+        managed through the Design Studio API instead. The campaign's next sends use the
+        new content, so test it first.
+        """
+        if not isinstance(content, dict):
+            raise CustomerIOException("content must be a dict")
+        url = self._campaign_action_url(campaign_id, action_id)
+        resp = self.send_request("PUT", url, content)
+        return resp.json()
+
+    def update_campaign_action_language(self, campaign_id, action_id, language, content):
+        """Change the translation of a campaign action for a language and return it.
+
+        ``language`` works as in :meth:`get_campaign_action_language` and ``content``
+        as in :meth:`update_campaign_action`. Only the fields you send change.
+        """
+        if not isinstance(content, dict):
+            raise CustomerIOException("content must be a dict")
+        url = self._campaign_action_language_url(campaign_id, action_id, language)
+        resp = self.send_request("PUT", url, content)
+        return resp.json()
+
     def trigger_broadcast(self, broadcast_id, request=None):
         """Trigger an API-triggered broadcast and return the trigger (``{"id": ...}``).
 
