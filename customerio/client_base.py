@@ -100,9 +100,13 @@ class ClientBase:
 
         When ``data`` is ``None`` the request is sent without a body.
         """
+        return self._send_json(method, url, data, self._sanitize)
+
+    def _send_json(self, method, url, data, sanitize):
+        """Send ``data``, made ready by ``sanitize``, as in :meth:`send_request`."""
 
         try:
-            body = None if data is None else self._sanitize(data)
+            body = None if data is None else sanitize(data)
             if self.use_connection_pooling:
                 response = self.http.request(
                     method,

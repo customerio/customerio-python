@@ -2469,6 +2469,195 @@ class TestAPIClient(HTTPSTestCase):
                 call()
             self.assertEqual(ctx.exception.status_code, 404)
 
+    def _expect_empty_post(self, url_suffix):
+        """Checks the next requests are POSTs to ``url_suffix`` with no body."""
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "POST")
+            self.assertIsNone(request.body)
+            self.assertNotIn("Content-Type", request.headers)
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            self.assertTrue(
+                request.url.endswith(url_suffix),
+                f"url: {request.url} expected suffix: {url_suffix}",
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        return requests_seen
+
+    def test_create_collection(self):
+        collection = {
+            "name": "products",
+            "data": [{"sku": "A-100", "price": 19}, {"sku": "A-101", "price": 24}],
+            "key_field": "sku",
+            "delete_field": "deleted",
+        }
+        seen = self._expect_post("/v1/collections", collection)
+        self.assertEqual(self.client.create_collection(collection), {})
+
+        # Every field is sent as given, a url instead of rows included.
+        by_url = {"name": "products", "url": "https://example.com/products.csv"}
+        seen_url = self._expect_post("/v1/collections", by_url)
+        self.client.create_collection(by_url)
+        self.assertEqual((len(seen), len(seen_url)), (1, 1))
+
+    def test_update_collection(self):
+        seen = self._expect_put("/v1/collections/7", {"name": "catalog"})
+        self.assertEqual(self.client.update_collection(7, {"name": "catalog"}), {})
+        self.client.update_collection("7", {"name": "catalog"})
+
+        # An empty string removes a field; the dict is sent as given.
+        fields = {"key_field": "sku", "delete_field": ""}
+        seen_fields = self._expect_put("/v1/collections/7", fields)
+        self.client.update_collection(7, fields)
+        self.assertEqual((len(seen), len(seen_fields)), (2, 1))
+
+    def test_delete_collection(self):
+        seen = self._expect_delete("/v1/collections/7")
+        self.assertIsNone(self.client.delete_collection(7))
+        self.assertIsNone(self.client.delete_collection("7"))
+
+        seen_escaped = self._expect_delete("/v1/collections/1%2F2%3F")
+        self.client.delete_collection("1/2?")
+        self.assertEqual((len(seen), len(seen_escaped)), (2, 1))
+
+    def test_update_collection_content(self):
+        rows = [
+            {"sku": "A-100", "price": 19},
+            {"sku": "A-101", "tags": ["a", "b"]},
+            {"sku": "A-102", "added": datetime(2024, 7, 1, tzinfo=timezone.utc)},
+        ]
+        sent = [rows[0], rows[1], {"sku": "A-102", "added": 1719792000}]
+        seen = self._expect_put("/v1/collections/7/content", sent)
+        self.assertEqual(self.client.update_collection_content(7, rows), {})
+        self.assertTrue(seen[0].body.startswith(b"[{"))
+
+        # An empty list replaces the rows with none.
+        seen_empty = self._expect_put("/v1/collections/7/content", [])
+        self.client.update_collection_content("7", [])
+        self.assertEqual(seen_empty[0].body, b"[]")
+        self.assertEqual((len(seen), len(seen_empty)), (1, 1))
+
+    def test_submit_collection_write(self):
+        write = {"data": [{"sku": "A-100", "price": 21}, {"sku": "A-101", "deleted": True}]}
+        seen = self._expect_post("/v1/collections/7/writes", write)
+        result = self.client.submit_collection_write(7, write)
+        self.assertEqual(result, {"write": {"id": "01JD8X4Q", "state": "queued"}})
+
+        from_source = {"source_id": "01JD8X4Q", "path": "daily/products.csv"}
+        seen_source = self._expect_post("/v1/collections/7/writes", from_source)
+        self.client.submit_collection_write("7", from_source)
+        self.assertEqual((len(seen), len(seen_source)), (1, 1))
+
+    def test_set_collection_sync(self):
+        sync = {"source_id": "01JD8X4Q", "prefix": "daily/", "poll_hours": 6}
+        seen = self._expect_put("/v1/collections/7/sync", sync)
+        self.assertEqual(self.client.set_collection_sync(7, sync), {})
+
+        seen_minimal = self._expect_put("/v1/collections/7/sync", {"source_id": "01JD8X4Q"})
+        self.client.set_collection_sync("7", {"source_id": "01JD8X4Q"})
+        self.assertEqual((len(seen), len(seen_minimal)), (1, 1))
+
+    def test_poll_collection_sync(self):
+        seen = self._expect_empty_post("/v1/collections/7/sync/poll")
+        self.assertEqual(self.client.poll_collection_sync(7), {})
+        self.client.poll_collection_sync("7")
+        self.assertEqual(len(seen), 2)
+
+    def test_delete_collection_sync(self):
+        seen = self._expect_delete("/v1/collections/7/sync")
+        self.assertIsNone(self.client.delete_collection_sync(7))
+        self.assertIsNone(self.client.delete_collection_sync("7"))
+        self.assertEqual(len(seen), 2)
+
+    def test_create_collection_source(self):
+        source = {
+            "name": "exports",
+            "provider": "s3",
+            "bucket": "example-bucket",
+            "prefix": "imports",
+            "region": "us-east-1",
+            "credentials": {"access_key_id": "id", "secret_access_key": "secret"},
+        }
+        seen = self._expect_post("/v1/collections/sources", source)
+        self.assertEqual(self.client.create_collection_source(source), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_check_collection_source(self):
+        seen = self._expect_empty_post("/v1/collections/sources/src_01/check")
+        self.assertEqual(self.client.check_collection_source("src_01"), {})
+
+        seen_escaped = self._expect_empty_post("/v1/collections/sources/a%2F..%2Fb/check")
+        self.client.check_collection_source("a/../b")
+        self.assertEqual((len(seen), len(seen_escaped)), (1, 1))
+
+    def test_delete_collection_source(self):
+        seen = self._expect_delete("/v1/collections/sources/src_01")
+        self.assertIsNone(self.client.delete_collection_source("src_01"))
+
+        seen_escaped = self._expect_delete("/v1/collections/sources/a%2F..%2Fb")
+        self.client.delete_collection_source("a/../b")
+        self.assertEqual((len(seen), len(seen_escaped)), (1, 1))
+
+    def test_collection_writes_check_args(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        c = self.client
+        for missing in (None, ""):
+            for method, args in (
+                (c.update_collection, (missing, {"name": "catalog"})),
+                (c.delete_collection, (missing,)),
+                (c.update_collection_content, (missing, [])),
+                (c.submit_collection_write, (missing, {"data": []})),
+                (c.set_collection_sync, (missing, {"source_id": "01JD8X4Q"})),
+                (c.poll_collection_sync, (missing,)),
+                (c.delete_collection_sync, (missing,)),
+            ):
+                with self.assertRaisesRegex(CustomerIOException, "^collection_id is required$"):
+                    method(*args)
+            for method in (c.check_collection_source, c.delete_collection_source):
+                with self.assertRaisesRegex(CustomerIOException, "^source_id is required$"):
+                    method(missing)
+        for not_a_dict in (None, "products", [("name", "products")]):
+            for method, args, name in (
+                (c.create_collection, (not_a_dict,), "collection"),
+                (c.update_collection, (7, not_a_dict), "updates"),
+                (c.submit_collection_write, (7, not_a_dict), "write"),
+                (c.set_collection_sync, (7, not_a_dict), "sync"),
+                (c.create_collection_source, (not_a_dict,), "source"),
+            ):
+                with self.assertRaisesRegex(CustomerIOException, f"^{name} must be a dict$"):
+                    method(*args)
+        for not_a_list in (None, {"sku": "A-100"}, ({"sku": "A-100"},), "A-100"):
+            with self.assertRaisesRegex(CustomerIOException, "^content must be a list$"):
+                c.update_collection_content(7, not_a_list)
+        for name in (None, "", 5):
+            for method in (c.create_collection, c.create_collection_source):
+                with self.assertRaisesRegex(CustomerIOException, "^name is required$"):
+                    method({"name": name})
+                with self.assertRaisesRegex(CustomerIOException, "^name is required$"):
+                    method({"provider": "s3"})
+        for source_id in (None, "", 5):
+            with self.assertRaisesRegex(CustomerIOException, "^source_id is required$"):
+                c.set_collection_sync(7, {"source_id": source_id})
+        with self.assertRaisesRegex(CustomerIOException, "^source_id is required$"):
+            c.set_collection_sync(7, {"prefix": "daily/"})
+        self.assertEqual(requests_seen, [])
+
+    def test_collection_writes_not_found(self):
+        c = self.client
+        for call in (
+            lambda: c.delete_collection(404),
+            lambda: c.delete_collection_sync(404),
+            lambda: c.delete_collection_source("404"),
+        ):
+            with self.assertRaises(CustomerIOException) as ctx:
+                call()
+            self.assertEqual(ctx.exception.status_code, 404)
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},

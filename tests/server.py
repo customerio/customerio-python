@@ -80,6 +80,21 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        # Collection, sync and source deletes answer 204 No Content; the collection and
+        # source id 404 answer 404.
+        if self.path.startswith("/v1/collections/"):
+            if self.path.startswith(("/v1/collections/404", "/v1/collections/sources/404")):
+                response_body = bytes('{"errors":[{"detail":"not found","status":"404"}]}', "utf-8")
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response_body)))
+                self.end_headers()
+                self.wfile.write(response_body)
+                return
+            self.send_response(204)
+            self.end_headers()
+            return
+
         self.send_response(200)
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -112,6 +127,24 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(response_body)
 
     def do_POST(self):
+        # Collection writes and sync polls are queued and answer 202 Accepted.
+        if self.path.startswith("/v1/collections/") and self.path.endswith("/writes"):
+            response_body = bytes('{"write":{"id":"01JD8X4Q","state":"queued"}}', "utf-8")
+            self.send_response(202)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+        if self.path.startswith("/v1/collections/") and self.path.endswith("/sync/poll"):
+            response_body = bytes("{}", "utf-8")
+            self.send_response(202)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+
         response_body = bytes("{}", "utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
