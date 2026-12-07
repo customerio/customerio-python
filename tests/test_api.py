@@ -1,6 +1,7 @@
 import base64
 import json
 import unittest
+from datetime import datetime, timezone
 from functools import partial
 from importlib.metadata import version
 
@@ -16,6 +17,7 @@ from customerio import (
     SendPushRequest,
     SendSMSRequest,
     SendWhatsAppRequest,
+    TriggerBroadcastRequest,
 )
 from tests.server import HTTPSTestCase
 
@@ -1556,6 +1558,206 @@ class TestAPIClient(HTTPSTestCase):
     def test_campaign_ids_are_escaped(self):
         seen = self._expect_get("/v1/campaigns/1%2F2%3F/actions/3%2F4")
         self.client.get_campaign_action("1/2?", "3/4")
+        self.assertEqual(len(seen), 1)
+
+    def _expect_trigger(self, body):
+        """Checks the next requests are trigger POSTs to broadcast 7 with ``body``."""
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/campaigns/7/triggers",
+                    "body": body,
+                },
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        return requests_seen
+
+    def test_trigger_broadcast_default_audience(self):
+        seen = self._expect_trigger({})
+        self.assertEqual(self.client.trigger_broadcast(7), {})
+        self.client.trigger_broadcast("7", TriggerBroadcastRequest())
+        self.client.trigger_broadcast(7, {})
+
+        seen_data = self._expect_trigger({"data": {"headline": "Sale"}, "scheduled_at": 1796128200})
+        self.client.trigger_broadcast(
+            7, TriggerBroadcastRequest(data={"headline": "Sale"}, scheduled_at=1796128200)
+        )
+        self.assertEqual((len(seen), len(seen_data)), (3, 1))
+
+    def test_trigger_broadcast_audiences(self):
+        segment = {"segment": {"id": 3}}
+        device = {"device_attribute": {"field": "id", "operator": "exists"}}
+        cases = [
+            (
+                TriggerBroadcastRequest(recipients=segment, filter=device),
+                {"recipients": segment, "filter": device},
+            ),
+            (
+                TriggerBroadcastRequest(ids=["1", "2"], id_ignore_missing=True),
+                {"ids": ["1", "2"], "id_ignore_missing": True},
+            ),
+            (
+                TriggerBroadcastRequest(
+                    emails=["a@example.com"], email_ignore_missing=True, email_add_duplicates=False
+                ),
+                {
+                    "emails": ["a@example.com"],
+                    "email_ignore_missing": True,
+                    "email_add_duplicates": False,
+                },
+            ),
+            (
+                TriggerBroadcastRequest(
+                    phones=["+12065550101"], phone_ignore_missing=True, phone_add_duplicates=True
+                ),
+                {
+                    "phones": ["+12065550101"],
+                    "phone_ignore_missing": True,
+                    "phone_add_duplicates": True,
+                },
+            ),
+            (
+                TriggerBroadcastRequest(
+                    per_user_data=[{"phone": "+12065550101", "data": {"code": "A1"}}],
+                    phone_ignore_missing=True,
+                ),
+                {
+                    "per_user_data": [{"phone": "+12065550101", "data": {"code": "A1"}}],
+                    "phone_ignore_missing": True,
+                },
+            ),
+            (
+                TriggerBroadcastRequest(
+                    data_file_url="https://example.com/people.jsonl", phone_add_duplicates=True
+                ),
+                {"data_file_url": "https://example.com/people.jsonl", "phone_add_duplicates": True},
+            ),
+        ]
+        for request, body in cases:
+            seen = self._expect_trigger(body)
+            self.client.trigger_broadcast(7, request)
+            # The same keys as a dict are sent as given.
+            self.client.trigger_broadcast(7, dict(body))
+            self.assertEqual(len(seen), 2)
+
+    def test_trigger_broadcast_options(self):
+        body = {
+            "ids": ["1"],
+            "data": {"headline": "Sale"},
+            "scheduled_at": 1796128200,
+            "expires_after": 3600,
+            "rate_limit": {"rate": 1000, "period": "hour", "spread": False},
+            "filter": {"segment": {"id": 4}},
+        }
+        seen = self._expect_trigger(body)
+        self.client.trigger_broadcast(7, TriggerBroadcastRequest(**body))
+
+        # A datetime is sent as a Unix timestamp, like elsewhere in the client.
+        seen_dt = self._expect_trigger({"ids": ["1"], "scheduled_at": 1796128200})
+        scheduled = datetime.fromtimestamp(1796128200, tz=timezone.utc)
+        self.client.trigger_broadcast(7, TriggerBroadcastRequest(ids=["1"], scheduled_at=scheduled))
+        self.assertEqual((len(seen), len(seen_dt)), (1, 1))
+
+    def test_trigger_broadcast_request_takes_keywords_only(self):
+        with self.assertRaises(TypeError):
+            TriggerBroadcastRequest({"segment": {"id": 3}})
+
+    def test_trigger_broadcast_allows_one_audience(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        message = (
+            "^only one of recipients, ids, emails, phones, per_user_data, data_file_url "
+            "can be given$"
+        )
+        for request in (
+            TriggerBroadcastRequest(ids=["1"], emails=["a@example.com"]),
+            TriggerBroadcastRequest(phones=["+12065550101"], recipients={"segment": {"id": 3}}),
+            TriggerBroadcastRequest(ids=[], data_file_url="https://example.com/people.jsonl"),
+            {"phones": ["+12065550101"], "per_user_data": []},
+        ):
+            with self.assertRaisesRegex(CustomerIOException, message):
+                self.client.trigger_broadcast(7, request)
+        self.assertEqual(requests_seen, [])
+
+    def test_trigger_broadcast_requires_args(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for broadcast_id in (None, ""):
+            with self.assertRaisesRegex(CustomerIOException, "^broadcast_id is required$"):
+                self.client.trigger_broadcast(broadcast_id)
+        for request in ("ids", ["1"], 7):
+            with self.assertRaisesRegex(
+                CustomerIOException, "^request must be a dict or a TriggerBroadcastRequest$"
+            ):
+                self.client.trigger_broadcast(7, request)
+        self.assertEqual(requests_seen, [])
+
+    def test_get_broadcast_trigger_status(self):
+        seen = self._expect_get("/v1/campaigns/7/triggers/12")
+        self.assertEqual(self.client.get_broadcast_trigger_status(7, 12), {})
+        self._expect_get("/v1/campaigns/7/triggers/12")
+        self.client.get_broadcast_trigger_status("7", "12")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_broadcast_trigger_errors(self):
+        seen = self._expect_get("/v1/campaigns/7/triggers/12/errors")
+        self.assertEqual(self.client.get_broadcast_trigger_errors(7, 12), {})
+
+        self._expect_get("/v1/campaigns/7/triggers/12/errors?start=40&limit=20")
+        self.client.get_broadcast_trigger_errors(7, 12, start=40, limit=20)
+        self.assertEqual(len(seen), 1)
+
+        with self.assertRaises(TypeError):
+            self.client.get_broadcast_trigger_errors(7, 12, 40)
+
+    def test_cancel_broadcast_trigger(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "POST")
+            self.assertIsNone(request.body)
+            self.assertNotIn("Content-Type", request.headers)
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            self.assertTrue(
+                request.url.endswith("/v1/campaigns/7/triggers/12/cancel"),
+                f"url: {request.url} expected suffix: /v1/campaigns/7/triggers/12/cancel",
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertEqual(self.client.cancel_broadcast_trigger(7, 12), {})
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_broadcast_trigger_methods_require_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        methods = (
+            self.client.get_broadcast_trigger_status,
+            self.client.get_broadcast_trigger_errors,
+            self.client.cancel_broadcast_trigger,
+        )
+        for missing in (None, ""):
+            for method in methods:
+                with self.assertRaisesRegex(CustomerIOException, "^broadcast_id is required$"):
+                    method(missing, 12)
+                with self.assertRaisesRegex(CustomerIOException, "^broadcast_id is required$"):
+                    method(missing, missing)
+                with self.assertRaisesRegex(CustomerIOException, "^trigger_id is required$"):
+                    method(7, missing)
+        self.assertEqual(requests_seen, [])
+
+    def test_broadcast_trigger_ids_are_escaped(self):
+        seen = self._expect_get("/v1/campaigns/1%2F2%3F/triggers/3%2F4/errors?limit=5")
+        self.client.get_broadcast_trigger_errors("1/2?", "3/4", limit=5)
         self.assertEqual(len(seen), 1)
 
     def test_update_customer_optouts(self):
