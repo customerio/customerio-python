@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.9.0](https://github.com/customerio/customerio-python/compare/v3.8.0...v3.9.0) (2026-12-07)
+
+
+### Features
+
+* **api:** add collection, content, write, sync and source reads ([#175](https://github.com/customerio/customerio-python/issues/175)) ([8e2ac70](https://github.com/customerio/customerio-python/commit/8e2ac701fa213f6ce12aab3ae412306419bb3383))
+* **api:** add collection, content, write, sync and source writes ([#176](https://github.com/customerio/customerio-python/issues/176)) ([92c8ffe](https://github.com/customerio/customerio-python/commit/92c8ffe23b1a5d3e8c0855d4a2fe5c4786f5afed))
+* **api:** add one-time send create, delete, send and schedule requests ([#174](https://github.com/customerio/customerio-python/issues/174)) ([5f296e9](https://github.com/customerio/customerio-python/commit/5f296e9a2a24542f4721770806e5b9e283ef4ae8))
+
 ## [3.8.0](https://github.com/customerio/customerio-python/compare/v3.7.0...v3.8.0) (2026-12-07)
 
 
