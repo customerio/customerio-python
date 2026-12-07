@@ -120,6 +120,33 @@ IN_APP_FIELD_MAP = COMMON_MESSAGE_FIELD_MAP | {
     "auto_create": "auto_create",
 }
 
+# The ways to give a broadcast trigger its audience; a request may use one at most.
+TRIGGER_BROADCAST_AUDIENCE_FIELDS = (
+    "recipients",
+    "ids",
+    "emails",
+    "phones",
+    "per_user_data",
+    "data_file_url",
+)
+
+TRIGGER_BROADCAST_FIELD_MAP = {
+    field: field
+    for field in TRIGGER_BROADCAST_AUDIENCE_FIELDS
+    + (
+        "data",
+        "id_ignore_missing",
+        "email_ignore_missing",
+        "email_add_duplicates",
+        "phone_ignore_missing",
+        "phone_add_duplicates",
+        "scheduled_at",
+        "expires_after",
+        "rate_limit",
+        "filter",
+    )
+}
+
 
 class APIClient(ClientBase):
     def __init__(
@@ -1307,6 +1334,73 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", url)
         return resp.json()
 
+    def trigger_broadcast(self, broadcast_id, request=None):
+        """Trigger an API-triggered broadcast and return the trigger (``{"id": ...}``).
+
+        ``request`` is a :class:`TriggerBroadcastRequest` or a dict with the same keys,
+        sent as the request body. Leave it out, or give no audience, to send to the
+        recipients saved on the broadcast. Give at most one of ``recipients``, ``ids``,
+        ``emails``, ``phones``, ``per_user_data`` and ``data_file_url``; more than one
+        raises :class:`CustomerIOException` before anything is sent. The returned
+        ``id`` is the trigger id for :meth:`get_broadcast_trigger_status`,
+        :meth:`get_broadcast_trigger_errors` and :meth:`cancel_broadcast_trigger`.
+
+        The API accepts one trigger request every 10 seconds across the workspace and
+        answers 429 to the next one; a 422 names a trigger id whose errors you can read
+        with :meth:`get_broadcast_trigger_errors`.
+        """
+        if request is None:
+            request = {}
+        elif isinstance(request, TriggerBroadcastRequest):
+            request = request._to_dict()
+        elif not isinstance(request, dict):
+            raise CustomerIOException("request must be a dict or a TriggerBroadcastRequest")
+        audience = [
+            field for field in TRIGGER_BROADCAST_AUDIENCE_FIELDS if request.get(field) is not None
+        ]
+        if len(audience) > 1:
+            raise CustomerIOException(
+                "only one of " + ", ".join(TRIGGER_BROADCAST_AUDIENCE_FIELDS) + " can be given"
+            )
+        resp = self.send_request("POST", self._broadcast_triggers_url(broadcast_id), request)
+        return resp.json()
+
+    def get_broadcast_trigger_status(self, broadcast_id, trigger_id):
+        """Return a broadcast trigger and its progress (``{"trigger": {...}}``).
+
+        ``trigger_id`` is the ``id`` that :meth:`trigger_broadcast` returned, or one
+        from :meth:`get_broadcast_triggers`.
+        """
+        resp = self.send_request("GET", self._broadcast_trigger_url(broadcast_id, trigger_id))
+        return resp.json()
+
+    def get_broadcast_trigger_errors(self, broadcast_id, trigger_id, *, start=None, limit=None):
+        """Return the audience errors of a broadcast trigger, a page at a time.
+
+        The response is ``{"errors": [...], "next": ...}``, each error a string like
+        ``"line 2: ..."`` about one entry of the audience or data file. Both options
+        are optional and keyword-only: ``start`` is the ``next`` value from the previous
+        page and ``limit`` is the page size. Stop when ``next`` is ``0`` or missing.
+        """
+        query = _query_string({"start": start, "limit": limit})
+        url = self._broadcast_trigger_url(broadcast_id, trigger_id) + "/errors" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def cancel_broadcast_trigger(self, broadcast_id, trigger_id):
+        """Cancel a broadcast trigger scheduled with ``scheduled_at`` before it fires.
+
+        Returns the trigger with ``cancelled_at`` set (``{"trigger": {...}}``). A trigger
+        with a ``rate_limit`` can also be cancelled while it sends: no more people enter
+        the broadcast, and people who already entered continue through the workflow.
+        The API answers 409, raised as :class:`CustomerIOException`, when the trigger is
+        resolving its audience, sending without a ``rate_limit``, or already sent.
+        Cancelling a trigger doesn't cancel the broadcast, so you can trigger it again.
+        """
+        url = self._broadcast_trigger_url(broadcast_id, trigger_id) + "/cancel"
+        resp = self.send_request("POST", url)
+        return resp.json()
+
     def _campaign_url(self, campaign_id):
         return f"{self.url}/v1/campaigns/{_path_segment('campaign_id', campaign_id)}"
 
@@ -1319,6 +1413,15 @@ class APIClient(ClientBase):
             raise CustomerIOException("language is required")
         language_segment = quote(str(language), safe="")
         return f"{self._campaign_action_url(campaign_id, action_id)}/language/{language_segment}"
+
+    def _broadcast_triggers_url(self, broadcast_id):
+        # Checked here first so a missing id is reported as broadcast_id.
+        _path_segment("broadcast_id", broadcast_id)
+        return self._campaign_url(broadcast_id) + "/triggers"
+
+    def _broadcast_trigger_url(self, broadcast_id, trigger_id):
+        triggers_url = self._broadcast_triggers_url(broadcast_id)
+        return f"{triggers_url}/{_path_segment('trigger_id', trigger_id)}"
 
     def _build_session(self):
         session = super()._build_session()
@@ -1599,3 +1702,90 @@ class SendInAppRequest:
     def _to_dict(self):
         """Build a request payload from the object."""
         return _payload_from_fields(self, IN_APP_FIELD_MAP)
+
+
+class TriggerBroadcastRequest:
+    """The options for triggering an API-triggered broadcast with
+    :meth:`APIClient.trigger_broadcast`. Every option is keyword-only and optional, and
+    only the ones you set are sent.
+
+    The audience, at most one of these; with none, the broadcast sends to the
+    recipients saved on it:
+
+    * ``recipients``: a filter of segment and attribute conditions, combined with
+      ``and``, ``or`` and ``not``, evaluated when the send fires.
+    * ``ids``, ``emails``: lists of people's ids or email addresses.
+    * ``phones``: a list of phone numbers, matched to the ``phone`` attribute of people
+      in the workspace; include the country code.
+    * ``per_user_data``: a list of dicts, each with an ``id``, ``email`` or ``phone``
+      and that person's ``data``.
+    * ``data_file_url``: the URL of a file with one ``per_user_data`` entry per line.
+
+    The people must already exist: a trigger doesn't create anyone. ``ids``,
+    ``emails``, ``phones`` and ``per_user_data`` take up to 10,000 people each.
+
+    The other options:
+
+    * ``data``: a dict for the broadcast's Liquid, as ``{{trigger.<key>}}``.
+    * ``id_ignore_missing``, ``email_ignore_missing``, ``phone_ignore_missing``:
+      ``True`` skips ids, addresses or numbers that match no one instead of failing
+      the trigger.
+    * ``email_add_duplicates``, ``phone_add_duplicates``: ``True`` sends to every
+      person who holds an address or number instead of failing the trigger. The phone
+      flags apply to ``phones`` and to the ``phone`` key in ``per_user_data`` and
+      ``data_file_url`` entries.
+    * ``scheduled_at``: a Unix timestamp in seconds to send at; ``0`` or unset sends
+      now. A scheduled trigger can be cancelled with
+      :meth:`APIClient.cancel_broadcast_trigger` until it fires.
+    * ``expires_after``: seconds after the send starts past which unsent messages are
+      discarded, up to 2592000 (30 days); a send with ``rate_limit`` expires after 30
+      days when it's unset.
+    * ``rate_limit``: a dict like ``{"rate": 1000, "period": "hour"}`` (``period`` is
+      ``"minute"``, ``"hour"`` or ``"day"``; optional ``spread``, ``True`` by default)
+      that lets people enter the broadcast at that rate instead of all at once.
+    * ``filter``: segment, attribute and device attribute conditions that narrow the
+      audience to the people who also match them. It needs ``recipients`` or a
+      non-empty list or data file to narrow; the recipients saved on the broadcast
+      can't be narrowed.
+    """
+
+    def __init__(
+        self,
+        *,
+        recipients=None,
+        ids=None,
+        emails=None,
+        phones=None,
+        per_user_data=None,
+        data_file_url=None,
+        data=None,
+        id_ignore_missing=None,
+        email_ignore_missing=None,
+        email_add_duplicates=None,
+        phone_ignore_missing=None,
+        phone_add_duplicates=None,
+        scheduled_at=None,
+        expires_after=None,
+        rate_limit=None,
+        filter=None,
+    ):
+        self.recipients = recipients
+        self.ids = ids
+        self.emails = emails
+        self.phones = phones
+        self.per_user_data = per_user_data
+        self.data_file_url = data_file_url
+        self.data = data
+        self.id_ignore_missing = id_ignore_missing
+        self.email_ignore_missing = email_ignore_missing
+        self.email_add_duplicates = email_add_duplicates
+        self.phone_ignore_missing = phone_ignore_missing
+        self.phone_add_duplicates = phone_add_duplicates
+        self.scheduled_at = scheduled_at
+        self.expires_after = expires_after
+        self.rate_limit = rate_limit
+        self.filter = filter
+
+    def _to_dict(self):
+        """Build a request payload from the object."""
+        return _payload_from_fields(self, TRIGGER_BROADCAST_FIELD_MAP)

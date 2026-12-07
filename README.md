@@ -761,6 +761,50 @@ print(len(page["messages"]), page.get("next"))
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_campaigns()`.
 
+## Trigger broadcasts
+
+You can send an API-triggered broadcast, follow it, and cancel a scheduled one using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the broadcast and of the trigger.
+
+* `trigger_broadcast(broadcast_id, request=None)`: sends the broadcast and returns `{"id": ...}`, the trigger id. `request` is a `TriggerBroadcastRequest` or a dict with the same keys. Without one, or without an audience in it, the broadcast goes to the recipients saved on it.
+* `get_broadcast_trigger_status(broadcast_id, trigger_id)`: the trigger and its progress, `{"trigger": {...}}`.
+* `get_broadcast_trigger_errors(broadcast_id, trigger_id, ...)`: the problems found in the trigger's audience, like people who don't exist, as `{"errors": [...], "next": ...}`. It takes `start` (the `next` value from the previous page) and `limit`; stop when `next` is `0` or missing.
+* `cancel_broadcast_trigger(broadcast_id, trigger_id)`: cancels a trigger scheduled with `scheduled_at` before it fires, and returns it with `cancelled_at` set. A trigger with a `rate_limit` can also be cancelled while it sends. The API answers 409 when the trigger is resolving its audience, sending without a `rate_limit`, or already sent. The broadcast itself isn't cancelled, so you can trigger it again.
+
+`TriggerBroadcastRequest` takes keyword arguments, and only the ones you set are sent:
+
+* The audience, at most one of: `recipients` (a filter of segment and attribute conditions, evaluated when the send fires), `ids`, `emails`, `phones` (matched to the `phone` attribute; include the country code), `per_user_data` (a list of dicts with an `id`, `email` or `phone` and that person's `data`) and `data_file_url` (a file with one such entry per line). Passing more than one raises `CustomerIOException`. The people must already exist in your workspace, and the lists take up to 10,000 people.
+* `data`: values for the broadcast's Liquid, as `{{trigger.<key>}}`.
+* `id_ignore_missing`, `email_ignore_missing`, `phone_ignore_missing`: `True` skips people who don't exist instead of failing the trigger. `email_add_duplicates`, `phone_add_duplicates`: `True` sends to every person who holds an address or number instead of failing the trigger. The phone flags also apply to the `phone` key in `per_user_data` and `data_file_url` entries.
+* `scheduled_at`: a Unix timestamp in seconds to send at, instead of now. `expires_after`: seconds after the send starts past which unsent messages are discarded, up to 30 days. `rate_limit`: a dict like `{"rate": 1000, "period": "hour"}` that lets people in at that rate instead of all at once.
+* `filter`: conditions, including device attributes, that narrow the audience to the people who also match them. It needs `recipients` or a non-empty list or data file; the recipients saved on the broadcast can't be narrowed.
+
+```python
+import time
+
+from customerio import APIClient, Regions, TriggerBroadcastRequest
+
+client = APIClient("your API key", region=Regions.US)
+
+trigger = client.trigger_broadcast(
+    broadcast_id,
+    TriggerBroadcastRequest(
+        phones=["+12065550101", "+14155550102"],
+        phone_ignore_missing=True,
+        data={"headline": "Our spring sale starts today"},
+        scheduled_at=int(time.time()) + 3600,
+    ),
+)
+
+print(client.get_broadcast_trigger_status(broadcast_id, trigger["id"])["trigger"])
+print(client.get_broadcast_trigger_errors(broadcast_id, trigger["id"], limit=50)["errors"])
+
+client.cancel_broadcast_trigger(broadcast_id, trigger["id"])
+```
+
+The API accepts one trigger request every 10 seconds across the workspace and answers 429 to the next one.
+
+With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.trigger_broadcast(broadcast_id)`.
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 
