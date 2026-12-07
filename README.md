@@ -1083,6 +1083,41 @@ for address in client.list_ip_addresses()["ip_addresses"]:
 
 `list_ip_addresses()` returns `{"ip_addresses": [...]}`, each item an IP address as a plain string, such as `"35.188.196.183"`. It takes no parameters. With the one key `Client`, the same call is on `cio.api_client`.
 
+## Manage ESP suppressions
+
+The `APIClient` looks up, lists, adds and removes the addresses your email service provider (ESP) suppressed because of bounces or spam reports.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+found = client.search_suppression("person@example.com")
+if found["suppressions"]:
+    print(found["category"], found["suppressions"][0]["reason"])
+
+# Every bounced address on one sending domain, 1000 at a time.
+start = None
+while True:
+    page = client.list_domain_suppressions("mail.example.com", "bounces", limit=1000, start=start)
+    for suppression in page["suppressions"]:
+        print(suppression["email"], suppression["created"])
+    start = page.get("next")
+    if not page["suppressions"] or not start:
+        break
+
+client.create_suppression("bounces", "person@example.com")
+client.delete_suppression("bounces", "person@example.com")
+```
+
+* `search_suppression(email)` checks the bounces and spam reports on all of your sending domains. A match returns `{"category": ..., "suppressions": [...]}`; when the address isn't suppressed, `suppressions` is `None` and there is no `category`.
+* `list_suppressions(suppression_type, ...)` returns `{"category": ..., "suppressions": [...]}` for `"bounces"`, `"spam_reports"`, `"blocks"` or `"invalid_emails"`; only bounces and spam reports return addresses. It takes the keyword-only `limit` (up to 1000, default 100), `offset` and `domain` (one sending domain).
+* `list_domain_suppressions(domain, suppression_type, ...)` returns one page of `"bounces"` or `"spam_reports"` on one sending domain, `{"category": ..., "suppressions": [...], "next": ...}`. It takes the keyword-only `limit` (up to 1000, default 100), `email` (one address, no paging) and `start` (the previous page's `next`); a page with no addresses, or no `next`, is the end. It's faster than `list_suppressions` for a large list.
+* `create_suppression(suppression_type, email)` suppresses an address at the ESP on every sending domain and returns `{}`. The person stays in your workspace; only the ESP blocks email to the address.
+* `delete_suppression(suppression_type, email)` removes it and returns `None`; removing an address that isn't on the list succeeds too.
+
+Each suppression has `created` (a Unix timestamp), `email`, `reason` and `status`, and `category` is `"bounces"` or `"spam_reports"`. Only `"bounces"` and `"spam_reports"` can be added or removed. The API answers 400 for a write to another type or a domain list of another type, and 404 for a domain that isn't one of your sending domains, raised as `CustomerIOException` with that `status_code`. A missing argument raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
+
 ## Send data to the Pipelines API
 
 The `PipelinesClient` sends identify, track, page, screen, group and alias calls to the [Pipelines API](https://docs.customer.io/integrations/api/cdp/), at `cdp.customer.io` (`cdp-eu.customer.io` in the EU). It sends one request per call, with no queue or background flush.

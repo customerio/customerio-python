@@ -2478,6 +2478,102 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", f"{self.url}/v1/info/ip_addresses")
         return resp.json()
 
+    def search_suppression(self, email):
+        """Look up whether, and why, the email service provider (ESP) suppressed an address.
+
+        The address is checked against the bounces and spam reports on all of the
+        workspace's sending domains. A match returns ``{"category": ...,
+        "suppressions": [...]}``, ``category`` being ``"bounces"`` or
+        ``"spam_reports"``; each suppression has its ``created`` Unix timestamp,
+        ``email``, ``reason`` and ``status``. When the address isn't suppressed,
+        ``suppressions`` is ``None`` and there is no ``category``.
+        """
+        url = f"{self.url}/v1/esp/search_suppression/{_path_segment('email', email)}"
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def list_suppressions(self, suppression_type, *, limit=None, offset=None, domain=None):
+        """Return the addresses the ESP suppressed for one reason (``{"category": ..., "suppressions": [...]}``).
+
+        ``suppression_type`` is ``"bounces"``, ``"spam_reports"``, ``"blocks"`` or
+        ``"invalid_emails"``; only ``"bounces"`` and ``"spam_reports"`` return
+        addresses. Each suppression has the fields :meth:`search_suppression`
+        describes. When nothing matches, ``suppressions`` is ``None`` and there is no
+        ``category``.
+
+        The options are keyword-only, left out of the request when ``None``:
+
+        * ``limit``: addresses per request, up to 1000; the default is 100.
+        * ``offset``: the number of addresses to skip, to read past the first page.
+        * ``domain``: only the addresses suppressed on this sending domain.
+
+        An address can be suppressed on more than one sending domain, so with several
+        domains, read one at a time with ``domain``. For a large list,
+        :meth:`list_domain_suppressions` is faster.
+        """
+        query = _query_string({"limit": limit, "offset": offset, "domain": domain})
+        resp = self.send_request("GET", self._suppression_url(suppression_type) + query)
+        return resp.json()
+
+    def list_domain_suppressions(
+        self, domain, suppression_type, *, limit=None, email=None, start=None
+    ):
+        """Return a page of the addresses the ESP suppressed for one reason on one sending domain.
+
+        The response is ``{"category": ..., "suppressions": [...], "next": ...}``.
+        ``suppression_type`` is ``"bounces"`` or ``"spam_reports"``. Each suppression
+        has the fields :meth:`search_suppression` describes. A domain with no such
+        addresses returns an empty ``suppressions`` list, with no ``category`` or
+        ``next``.
+
+        The options are keyword-only, left out of the request when ``None``:
+
+        * ``limit``: addresses per page, up to 1000; the default is 100.
+        * ``email``: only this address; at most one result, and no paging.
+        * ``start``: the ``next`` value from the previous page. A page with no
+          addresses, or no ``next``, is the end.
+
+        The API answers 400 for another ``suppression_type`` and 404 for a domain that
+        isn't one of the workspace's sending domains, raised as
+        :class:`CustomerIOException` with that ``status_code``.
+        """
+        url = (
+            f"{self.url}/v1/esp/domains/{_path_segment('domain', domain)}/suppression/"
+            f"{_path_segment('suppression_type', suppression_type)}"
+        )
+        query = _query_string({"limit": limit, "email": email, "start": start})
+        resp = self.send_request("GET", url + query)
+        return resp.json()
+
+    def create_suppression(self, suppression_type, email):
+        """Suppress an address at the ESP, on every sending domain, and return ``{}``.
+
+        ``suppression_type`` is ``"bounces"`` or ``"spam_reports"``; the API answers 400,
+        raised as :class:`CustomerIOException`, for another type. The address is
+        suppressed only at the ESP, not in Customer.io: the person stays in the
+        workspace, but the ESP blocks email to the address.
+        """
+        resp = self.send_request("POST", self._suppressed_address_url(suppression_type, email))
+        return resp.json()
+
+    def delete_suppression(self, suppression_type, email):
+        """Remove an address from one of the ESP's suppression lists.
+
+        ``suppression_type`` is ``"bounces"`` or ``"spam_reports"``; the API answers 400,
+        raised as :class:`CustomerIOException`, for another type. Removing an address
+        that isn't on the list succeeds too. Returns ``None``: the API answers 204 No
+        Content.
+        """
+        self.send_request("DELETE", self._suppressed_address_url(suppression_type, email))
+
+    def _suppression_url(self, suppression_type):
+        return (
+            f"{self.url}/v1/esp/suppression/{_path_segment('suppression_type', suppression_type)}"
+        )
+
+    def _suppressed_address_url(self, suppression_type, email):
+        return f"{self._suppression_url(suppression_type)}/{_path_segment('email', email)}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
