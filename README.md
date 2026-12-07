@@ -722,9 +722,9 @@ client.delete_reporting_webhook(webhook["id"])
 
 With the one key `Client`, the same calls are on `cio.api_client`.
 
-## Read campaigns
+## Read and update campaigns
 
-You can look up your campaigns (automations), their actions, metrics and messages using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the campaign and of its actions. A `language` is a code like `"fr"`; an empty string means the default language.
+You can look up your campaigns (automations), their actions, metrics and messages, and change their actions, using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the campaign and of its actions. A `language` is a code like `"fr"`; an empty string means the default language.
 
 * `list_campaigns()`: every campaign in the workspace.
 * `get_campaign(campaign_id)`: one campaign.
@@ -757,6 +757,20 @@ print(journeys["journey_metric"]["converted"])
 
 page = client.get_campaign_messages(campaign["id"], limit=10, type="email")
 print(len(page["messages"]), page.get("next"))
+```
+
+To change an action, `update_campaign_action(campaign_id, action_id, content)` and `update_campaign_action_language(campaign_id, action_id, language, content)` take a dict of the fields to change and return the updated action, `{"action": {...}}`. Only the fields you send change, and the campaign's next sends use the updated action, so test it first. They take the same fields as the broadcast action updates above.
+
+```python
+action = client.update_campaign_action(
+    campaign_id,
+    action_id,
+    {"subject": "Welcome aboard", "preheader_text": "Here's how to get started"},
+)["action"]
+
+client.update_campaign_action_language(
+    campaign_id, action_id, "fr", {"subject": "Bienvenue parmi nous"}
+)
 ```
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_campaigns()`.
