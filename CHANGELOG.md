@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.10.0](https://github.com/customerio/customerio-python/compare/v3.9.0...v3.10.0) (2026-12-07)
+
+
+### Features
+
+* **pipelines:** add pipelines client ([#180](https://github.com/customerio/customerio-python/issues/180)) ([e7e69e2](https://github.com/customerio/customerio-python/commit/e7e69e250dee7952fe620164efb34f03a260493f))
+
 ## [3.9.0](https://github.com/customerio/customerio-python/compare/v3.8.0...v3.9.0) (2026-12-07)
 
 
