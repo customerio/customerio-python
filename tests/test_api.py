@@ -837,6 +837,140 @@ class TestAPIClient(HTTPSTestCase):
                 self.client.delete_segment(segment_id)
         self.assertEqual(requests_seen, [])
 
+    def test_list_exports(self):
+        seen = self._expect_get("/v1/exports")
+        self.assertEqual(self.client.list_exports(), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_export(self):
+        seen = self._expect_get("/v1/exports/110")
+        self.assertEqual(self.client.get_export(110), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_download_export(self):
+        seen = self._expect_get("/v1/exports/110/download")
+        self.assertEqual(self.client.download_export("110"), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_export_methods_require_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for export_id in (None, ""):
+            for method in (self.client.get_export, self.client.download_export):
+                with self.assertRaises(CustomerIOException):
+                    method(export_id)
+        self.assertEqual(requests_seen, [])
+
+    def test_create_customers_export(self):
+        filters = {"and": [{"segment": {"id": 3}}]}
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/exports/customers",
+                    "body": {"filters": filters},
+                },
+            )
+        )
+        self.assertEqual(self.client.create_customers_export(filters), {})
+
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/exports/customers",
+                    "body": {"filters": filters, "attributes": ["email", "plan"]},
+                },
+            )
+        )
+        self.client.create_customers_export(filters, attributes=["email", "plan"])
+
+    def test_create_customers_export_requires_filters(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for filters in (None, {}, [{"segment": {"id": 3}}]):
+            with self.assertRaises(CustomerIOException):
+                self.client.create_customers_export(filters)
+        self.assertEqual(requests_seen, [])
+
+    def test_create_deliveries_export(self):
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/exports/deliveries",
+                    "body": {"campaign_id": 46},
+                },
+            )
+        )
+        self.assertEqual(self.client.create_deliveries_export(campaign_id=46), {})
+
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/exports/deliveries",
+                    "body": {
+                        "newsletter_id": 999,
+                        "campaign_id": 46,
+                        "action_id": 77,
+                        "template_id": 5,
+                        "transactional_message_id": 22,
+                        "start": 1517529600,
+                        "end": 1517702400,
+                        "attributes": ["email"],
+                        "metric": "delivered",
+                        "drafts": False,
+                    },
+                },
+            )
+        )
+        self.client.create_deliveries_export(
+            newsletter_id=999,
+            campaign_id=46,
+            action_id=77,
+            template_id=5,
+            transactional_message_id=22,
+            start=1517529600,
+            end=1517702400,
+            attributes=["email"],
+            metric="delivered",
+            drafts=False,
+        )
+
+        self.client.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/exports/deliveries",
+                    "body": {},
+                },
+            )
+        )
+        self.client.create_deliveries_export()
+
+    def test_create_deliveries_export_takes_keywords_only(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        with self.assertRaises(TypeError):
+            self.client.create_deliveries_export(999)
+        self.assertEqual(requests_seen, [])
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},
