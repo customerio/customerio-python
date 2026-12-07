@@ -2209,6 +2209,120 @@ class TestAPIClient(HTTPSTestCase):
                     method(*args)
         self.assertEqual(requests_seen, [])
 
+    def test_create_newsletter(self):
+        newsletter = {
+            "name": "Weekly update",
+            "type": "email",
+            "recipients": {"and": [{"or": [{"segment": {"id": 7}}]}]},
+            "subject": "This week",
+            "body": "<p>Hi</p>",
+        }
+        seen = self._expect_post("/v1/newsletters", newsletter)
+        self.assertEqual(self.client.create_newsletter(newsletter), {})
+
+        # Every field is sent as given.
+        full = dict(
+            newsletter,
+            send_now=True,
+            subscription_topic_id=2,
+            tag_ids=[1, 2],
+            deduped=False,
+            rate_limit_email_rate=500,
+            rate_limit_time_period=60,
+            rate_limit_spread=True,
+        )
+        seen_full = self._expect_post("/v1/newsletters", full)
+        self.client.create_newsletter(full)
+        self.assertEqual((len(seen), len(seen_full)), (1, 1))
+
+    def test_delete_newsletter(self):
+        seen = self._expect_delete("/v1/newsletters/7")
+        self.assertIsNone(self.client.delete_newsletter(7))
+        self.assertIsNone(self.client.delete_newsletter("7"))
+
+        seen_escaped = self._expect_delete("/v1/newsletters/1%2F2%3F")
+        self.client.delete_newsletter("1/2?")
+        self.assertEqual((len(seen), len(seen_escaped)), (2, 1))
+
+    def test_send_newsletter(self):
+        # Without options the body is an empty object.
+        seen = self._expect_post("/v1/newsletters/7/send", {})
+        self.assertEqual(self.client.send_newsletter(7), {})
+        self.client.send_newsletter("7", {})
+        self.assertEqual([request.body for request in seen], [b"{}", b"{}"])
+
+        options = {
+            "rate_limit_email_rate": 1000,
+            "rate_limit_time_period": 3600,
+            "rate_limit_spread": True,
+            "expires_after": 21600,
+        }
+        seen_options = self._expect_post("/v1/newsletters/7/send", options)
+        self.client.send_newsletter(7, options)
+        self.assertEqual(len(seen_options), 1)
+
+    def test_schedule_newsletter(self):
+        options = {"scheduled_at": 1719849600, "timezone": "America/New_York"}
+        seen = self._expect_post("/v1/newsletters/7/schedule", options)
+        self.assertEqual(self.client.schedule_newsletter(7, options), {})
+        self.client.schedule_newsletter("7", options)
+
+        full = dict(
+            options,
+            tz_match_enabled=False,
+            expires_after=3600,
+            rate_limit_email_rate=500,
+            rate_limit_time_period=60,
+        )
+        seen_full = self._expect_post("/v1/newsletters/7/schedule", full)
+        self.client.schedule_newsletter(7, full)
+
+        # scheduled_at 0 deschedules and needs no timezone.
+        seen_deschedule = self._expect_post("/v1/newsletters/7/schedule", {"scheduled_at": 0})
+        self.client.schedule_newsletter(7, {"scheduled_at": 0})
+        self.assertEqual(seen_deschedule[0].body, b'{"scheduled_at": 0}')
+        self.assertEqual((len(seen), len(seen_full), len(seen_deschedule)), (2, 1, 1))
+
+    def test_newsletter_send_methods_require_args(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        c = self.client
+        schedule = {"scheduled_at": 1719849600, "timezone": "America/New_York"}
+        for missing in (None, ""):
+            for method, args in (
+                (c.delete_newsletter, (missing,)),
+                (c.send_newsletter, (missing,)),
+                (c.schedule_newsletter, (missing, schedule)),
+            ):
+                with self.assertRaisesRegex(CustomerIOException, "^newsletter_id is required$"):
+                    method(*args)
+        for not_a_dict in (None, "Weekly update", [("name", "Weekly update")]):
+            with self.assertRaisesRegex(CustomerIOException, "^newsletter must be a dict$"):
+                c.create_newsletter(not_a_dict)
+        for name in (None, "", 5):
+            with self.assertRaisesRegex(CustomerIOException, "^name is required$"):
+                c.create_newsletter({"name": name, "type": "email"})
+        with self.assertRaisesRegex(CustomerIOException, "^name is required$"):
+            c.create_newsletter({"type": "email", "subject": "This week"})
+        for not_a_dict in ("now", [("expires_after", 60)]):
+            with self.assertRaisesRegex(CustomerIOException, "^options must be a dict$"):
+                c.send_newsletter(7, not_a_dict)
+        for not_a_dict in (None, "tomorrow", [("scheduled_at", 0)]):
+            with self.assertRaisesRegex(CustomerIOException, "^options must be a dict$"):
+                c.schedule_newsletter(7, not_a_dict)
+        for options in ({}, {"timezone": "America/New_York"}, {"scheduled_at": None}):
+            with self.assertRaisesRegex(CustomerIOException, "^scheduled_at is required$"):
+                c.schedule_newsletter(7, options)
+        for scheduled_at in ("1719849600", 1719849600.0, True, False):
+            with self.assertRaisesRegex(CustomerIOException, "^scheduled_at must be an integer$"):
+                c.schedule_newsletter(7, {"scheduled_at": scheduled_at, "timezone": "UTC"})
+        for timezone_value in (None, "", 5):
+            with self.assertRaisesRegex(CustomerIOException, "^timezone is required$"):
+                c.schedule_newsletter(7, {"scheduled_at": 1719849600, "timezone": timezone_value})
+        with self.assertRaisesRegex(CustomerIOException, "^timezone is required$"):
+            c.schedule_newsletter(7, {"scheduled_at": 1719849600})
+        self.assertEqual(requests_seen, [])
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},

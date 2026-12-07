@@ -65,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        # One-time send translation deletes answer 204 No Content.
+        # One-time send deletes, translations included, answer 204 No Content.
         if self.path.startswith("/v1/newsletters/"):
             self.send_response(204)
             self.end_headers()

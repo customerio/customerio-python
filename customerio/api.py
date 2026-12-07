@@ -1710,6 +1710,113 @@ class APIClient(ClientBase):
         language_segment = _path_segment("language", language)
         self.send_request("DELETE", f"{test_group_url}/language/{language_segment}")
 
+    def create_newsletter(self, newsletter):
+        """Create a one-time send (newsletter) and return it (``{"newsletter": {...}}``).
+
+        ``newsletter`` is a dict sent as given, like ``{"name": "Weekly update",
+        "type": "email", "recipients": {...}, "subject": "This week", "body": "..."}``.
+        The new one-time send's numeric ``id`` is in the response.
+
+        * ``name``: a non-empty string, required.
+        * ``type``: the channel, ``"email"``, ``"twilio"`` (SMS), ``"push"``,
+          ``"web_push"``, ``"in_app"``, ``"inbox"`` or ``"webhook"``.
+        * The audience, either ``recipients``, a filter of segment and attribute
+          conditions, or ``recipient_file_url``, the URL of a CSV of recipients, not
+          both. ``recipients`` is one outer ``and`` list with segment conditions inside
+          an ``or`` list, like ``{"and": [{"or": [{"segment": {"id": 7}}]}]}``. The
+          audience can't be changed later.
+        * ``send_now``: ``True`` to send right away, or ``scheduled_at``: a Unix
+          timestamp in the future to send at. With neither, it's created as a draft.
+        * ``subscription_topic_id`` (required when the subscription center is
+          enabled), ``tag_ids``, ``deduped``, ``expires_after`` and the rate limit
+          settings :meth:`send_newsletter` takes.
+        * The content the channel requires: an email needs ``subject`` and ``body``
+          (and takes ``preheader_text``, ``body_plain``, ``layout_id`` and ``from`` or
+          ``from_id``), an SMS or web push message ``body``, an in-app or inbox
+          message ``body_json``, and a webhook ``body``, ``request_method`` and ``url``.
+
+        Only ``name`` is checked before sending; the API refuses the rest with the
+        reason. With ``send_now`` or ``scheduled_at``, the one-time send goes to real
+        people: its whole audience.
+        """
+        if not isinstance(newsletter, dict):
+            raise CustomerIOException("newsletter must be a dict")
+        name = newsletter.get("name")
+        if not isinstance(name, str) or name == "":
+            raise CustomerIOException("name is required")
+        resp = self.send_request("POST", self.url + "/v1/newsletters", newsletter)
+        return resp.json()
+
+    def delete_newsletter(self, newsletter_id):
+        """Delete a one-time send by its numeric id, with its content, settings and metrics.
+
+        Deleting an in-app one-time send also cancels its undelivered messages. Returns
+        ``None``: the API answers 204 No Content.
+        """
+        self.send_request("DELETE", self._newsletter_url(newsletter_id))
+
+    def send_newsletter(self, newsletter_id, options=None):
+        """Send a draft one-time send now and return it (``{"newsletter": {...}}``).
+
+        It goes to real people: the audience set when it was created. ``options`` is
+        an optional dict of send settings, sent as given, like
+        ``{"rate_limit_email_rate": 1000, "rate_limit_time_period": 3600}`` or
+        ``{"expires_after": 21600}``; without it the request body is ``{}``.
+
+        * ``rate_limit_email_rate`` and ``rate_limit_time_period`` (``60``, ``3600`` or
+          ``86400`` seconds), set together: at most that many messages per period, on
+          any channel. ``rate_limit_spread``: ``True`` to spread them evenly across
+          each period.
+        * ``expires_after``: seconds from the start of the send after which
+          Customer.io stops delivering it, up to 2592000 (30 days), or ``0`` for no
+          expiry.
+
+        The API answers 400 when the one-time send has already been sent.
+        """
+        if options is None:
+            options = {}
+        elif not isinstance(options, dict):
+            raise CustomerIOException("options must be a dict")
+        url = self._newsletter_url(newsletter_id) + "/send"
+        resp = self.send_request("POST", url, options)
+        return resp.json()
+
+    def schedule_newsletter(self, newsletter_id, options):
+        """Schedule a draft one-time send, or move its scheduled time, and return it.
+
+        The response is ``{"newsletter": {...}}``, with ``send_state`` and
+        ``scheduled_at``. At that time it goes to real people: the audience set when
+        it was created. ``options`` is a dict sent as given, like
+        ``{"scheduled_at": 1719849600, "timezone": "America/New_York"}``:
+
+        * ``scheduled_at``: an integer Unix timestamp in the future, required. ``0``
+          deschedules the one-time send.
+        * ``timezone``: an IANA timezone name, required when ``scheduled_at`` is
+          greater than ``0``.
+        * ``tz_match_enabled``: ``True`` to send at the same local time in each
+          recipient's timezone.
+        * ``expires_after`` (measured from the scheduled time) and the rate limit
+          settings :meth:`send_newsletter` takes.
+
+        A missing or non-integer ``scheduled_at``, or a missing ``timezone`` with a
+        ``scheduled_at`` greater than ``0``, raises :class:`CustomerIOException` before
+        anything is sent. The API answers 400 when the one-time send has already been
+        sent, or when descheduling one that isn't scheduled.
+        """
+        if not isinstance(options, dict):
+            raise CustomerIOException("options must be a dict")
+        scheduled_at = options.get("scheduled_at")
+        if scheduled_at is None:
+            raise CustomerIOException("scheduled_at is required")
+        if not isinstance(scheduled_at, int) or isinstance(scheduled_at, bool):
+            raise CustomerIOException("scheduled_at must be an integer")
+        timezone = options.get("timezone")
+        if scheduled_at > 0 and (not isinstance(timezone, str) or timezone == ""):
+            raise CustomerIOException("timezone is required")
+        url = self._newsletter_url(newsletter_id) + "/schedule"
+        resp = self.send_request("POST", url, options)
+        return resp.json()
+
     def _newsletter_url(self, newsletter_id):
         return f"{self.url}/v1/newsletters/{_path_segment('newsletter_id', newsletter_id)}"
 
