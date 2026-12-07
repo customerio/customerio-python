@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.8.0](https://github.com/customerio/customerio-python/compare/v3.7.0...v3.8.0) (2026-12-07)
+
+
+### Features
+
+* **api:** accept unique on get_newsletter_content_metrics_links ([#171](https://github.com/customerio/customerio-python/issues/171)) ([2db8c5b](https://github.com/customerio/customerio-python/commit/2db8c5b52f750c7c30412d1a97b9c22a1fa3b9fa))
+* **api:** add broadcast trigger, status, errors and cancel requests ([#167](https://github.com/customerio/customerio-python/issues/167)) ([aeb3b3b](https://github.com/customerio/customerio-python/commit/aeb3b3ba0375cec6b245fbd85da4128b4f73c0ec))
+* **api:** add campaign action and translation update requests ([#168](https://github.com/customerio/customerio-python/issues/168)) ([0982183](https://github.com/customerio/customerio-python/commit/09821838a6f950cedd82bca4bd00c0e037a8ccc6))
+* **api:** add campaign list, lookup, metrics and message requests ([#166](https://github.com/customerio/customerio-python/issues/166)) ([3950d47](https://github.com/customerio/customerio-python/commit/3950d474d2a3e054b284bb61c3ada401fdd2956d))
+* **api:** add one-time send (newsletter) read requests ([#169](https://github.com/customerio/customerio-python/issues/169)) ([d753ad3](https://github.com/customerio/customerio-python/commit/d753ad37558f3ee4f373a97f8d8d6d16de773023))
+* **api:** add one-time send variant, translation and test group requests ([#170](https://github.com/customerio/customerio-python/issues/170)) ([9499d6e](https://github.com/customerio/customerio-python/commit/9499d6eac7550545f2ce793dcfe6f2a9283b57cc))
+* **api:** add reporting webhook requests ([#165](https://github.com/customerio/customerio-python/issues/165)) ([59d8423](https://github.com/customerio/customerio-python/commit/59d842357835cb3d81b879c91f1b8cdc00fd0353))
+* **api:** add snippet requests ([#164](https://github.com/customerio/customerio-python/issues/164)) ([5b061be](https://github.com/customerio/customerio-python/commit/5b061bee7fc84eed05cb276468d2af4ea158561a))
+
 ## [3.7.0](https://github.com/customerio/customerio-python/compare/v3.6.0...v3.7.0) (2026-12-07)
 
 
