@@ -710,6 +710,32 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", self._segment_url(segment_id) + "/used_by")
         return resp.json()
 
+    def create_segment(self, name, description=None):
+        """Create an empty manual segment and return it (``{"segment": {...}}``).
+
+        ``name`` is required and ``description`` is optional. The new segment's numeric
+        ``id`` is in the response; add people to it with the Track API's
+        :meth:`CustomerIO.add_customers_to_segment`. Data-driven segments can't be
+        created this way.
+        """
+        if not isinstance(name, str) or name == "":
+            raise CustomerIOException("name is required")
+        segment = {"name": name}
+        if description is not None:
+            segment["description"] = description
+        resp = self.send_request("POST", self.url + "/v1/segments", {"segment": segment})
+        return resp.json()
+
+    def delete_segment(self, segment_id):
+        """Delete a manual segment by its numeric id.
+
+        The API refuses (422) to delete a data-driven or snapshot segment, or a manual
+        segment that another segment, an automation, an unsent one-time send or a SQL
+        import uses; :meth:`get_segment_used_by` shows what uses it. Returns ``None``:
+        the API answers 204 No Content.
+        """
+        self.send_request("DELETE", self._segment_url(segment_id))
+
     def _segment_url(self, segment_id):
         return f"{self.url}/v1/segments/{_path_segment('segment_id', segment_id)}"
 

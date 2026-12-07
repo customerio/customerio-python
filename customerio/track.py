@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from customerio.constants import CIOID, EMAIL, ID
 
+from .api import _path_segment, _query_string
 from .client_base import ClientBase, CustomerIOException
 from .regions import Region, Regions
 
@@ -248,6 +249,35 @@ class CustomerIO(ClientBase):
             "secondary": {secondary_id_type: secondary_id},
         }
         return self.send_request("POST", url, post_data)
+
+    def add_customers_to_segment(self, segment_id, ids, id_type=None):
+        """Add people to a manual segment.
+
+        ``segment_id`` is the segment's numeric id (see
+        :meth:`APIClient.create_segment`). ``ids`` is a non-empty list of up to 1000
+        identifiers, all of the kind ``id_type`` names: ``"id"``, ``"email"``,
+        ``"cio_id"`` or ``"phone"`` (phone numbers in E.164 format). ``id_type`` is
+        optional; without it the API reads the values as ``id``. ``email`` and ``phone``
+        work only when they are identifiers in your workspace. The API doesn't check
+        that the people exist and doesn't create profiles. Data-driven segments can't
+        be changed this way.
+        """
+        return self._change_segment(segment_id, ids, id_type, "add_customers")
+
+    def remove_customers_from_segment(self, segment_id, ids, id_type=None):
+        """Remove people from a manual segment.
+
+        The arguments work as in :meth:`add_customers_to_segment`.
+        """
+        return self._change_segment(segment_id, ids, id_type, "remove_customers")
+
+    def _change_segment(self, segment_id, ids, id_type, action):
+        segment = _path_segment("segment_id", segment_id)
+        if not isinstance(ids, list) or not ids:
+            raise CustomerIOException("ids must be a non-empty list")
+        query = _query_string({"id_type": id_type})
+        url = f"{self.base_url}/segments/{segment}/{action}{query}"
+        return self.send_request("POST", url, {"ids": self._stringify_list(ids)})
 
     def batch(self, operations):
         """Send multiple operations in a single request.
