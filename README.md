@@ -722,6 +722,45 @@ client.delete_reporting_webhook(webhook["id"])
 
 With the one key `Client`, the same calls are on `cio.api_client`.
 
+## Read campaigns
+
+You can look up your campaigns (automations), their actions, metrics and messages using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the campaign and of its actions. A `language` is a code like `"fr"`; an empty string means the default language.
+
+* `list_campaigns()`: every campaign in the workspace.
+* `get_campaign(campaign_id)`: one campaign.
+* `get_campaign_actions(campaign_id, ...)`: the campaign's actions (messages and other steps), 10 at a time. It takes `start` (the `next` cursor from the previous page), `limit` and `sort` (`"asc"`, the default, or `"desc"`).
+* `get_campaign_action(campaign_id, action_id)`: one action.
+* `get_campaign_action_language(campaign_id, action_id, language)`: an action's translation in one language.
+* `get_campaign_messages(campaign_id, ...)`: the messages the campaign sent. It takes `start` (the `next` cursor from the previous page), `limit`, `type` (a channel, like `"email"`), `metric`, `drafts` (`True` for drafts instead of sent messages), `start_ts`, `end_ts` and `get_tracked_responses`.
+* `get_campaign_metrics(campaign_id, ...)`: delivery metrics over time. Send `version="2"` with `start` and `end` (Unix timestamps), `res` (`"hours"`, `"days"`, `"weeks"` or `"months"`) and optionally `tz` (UTC by default); `type` limits the report to one channel. Without `version`, the API answers with its older version 1 window, in Eastern time.
+* `get_campaign_action_metrics(campaign_id, action_id, ...)`: the same for one action, without `type`. For a message with translations, pass its `multi_language_branch_action_id` to get every language at once.
+* `get_campaign_metrics_links(campaign_id, ...)` and `get_campaign_action_metrics_links(campaign_id, action_id, ...)`: link clicks over time. They take `period`, `steps` and `unique`, `True` to count each person's clicks once.
+* `get_campaign_journey_metrics(campaign_id, start, end, resolution)`: how many journeys started in each `resolution` step (`"hours"`, `"days"`, `"weeks"` or `"months"`) and went on to reach each stage, like `messaged` or `converted`. `start` and `end` are Unix timestamps; all three are required.
+
+Except for the journey metrics, the filters are optional keyword-only arguments, left out of the request when `None`. Each call returns the API's JSON as a dict.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+campaign = client.list_campaigns()["campaigns"][0]
+print(campaign["id"], campaign["name"])
+
+metrics = client.get_campaign_metrics(
+    campaign["id"], version="2", start=1735718400, end=1736323200, res="days"
+)
+print(metrics["metric"]["series"])
+
+journeys = client.get_campaign_journey_metrics(campaign["id"], 1735718400, 1736323200, "days")
+print(journeys["journey_metric"]["converted"])
+
+page = client.get_campaign_messages(campaign["id"], limit=10, type="email")
+print(len(page["messages"]), page.get("next"))
+```
+
+With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_campaigns()`.
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 

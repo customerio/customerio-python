@@ -1140,6 +1140,186 @@ class APIClient(ClientBase):
     def _reporting_webhook_url(self, webhook_id):
         return f"{self.url}/v1/reporting_webhooks/{_path_segment('webhook_id', webhook_id)}"
 
+    def list_campaigns(self):
+        """Return the campaigns (automations) in the workspace (``{"campaigns": [...]}``)."""
+        resp = self.send_request("GET", self.url + "/v1/campaigns")
+        return resp.json()
+
+    def get_campaign(self, campaign_id):
+        """Return the campaign with the given numeric id (``{"campaign": {...}}``)."""
+        resp = self.send_request("GET", self._campaign_url(campaign_id))
+        return resp.json()
+
+    def get_campaign_actions(self, campaign_id, *, start=None, limit=None, sort=None):
+        """Return the actions (messages and other steps) of a campaign.
+
+        The response is ``{"actions": [...]}``, plus ``"next"`` when there are more
+        actions. A message with translations has one action per language. All filters
+        are optional and keyword-only: ``start`` is the ``next`` cursor from a previous
+        page, ``limit`` is the page size (the API defaults to 10), and ``sort`` is
+        ``"asc"`` (the default) or ``"desc"``.
+        """
+        query = _query_string({"start": start, "limit": limit, "sort": sort})
+        resp = self.send_request("GET", self._campaign_url(campaign_id) + "/actions" + query)
+        return resp.json()
+
+    def get_campaign_action(self, campaign_id, action_id):
+        """Return one action of a campaign (``{"action": {...}}``)."""
+        resp = self.send_request("GET", self._campaign_action_url(campaign_id, action_id))
+        return resp.json()
+
+    def get_campaign_action_language(self, campaign_id, action_id, language):
+        """Return the translation of a campaign action for a language.
+
+        ``language`` is a language tag such as ``"fr"``. An empty string selects the
+        default language.
+        """
+        url = self._campaign_action_language_url(campaign_id, action_id, language)
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_campaign_action_metrics(
+        self, campaign_id, action_id, *, version=None, start=None, end=None, res=None, tz=None
+    ):
+        """Return delivery metrics for one campaign action over time.
+
+        All options are optional and keyword-only. Send ``version="2"`` with ``start``
+        and ``end`` (Unix timestamps) and ``res`` (``"hours"``, ``"days"``, ``"weeks"``
+        or ``"months"``) to choose the window, in the time zone ``tz`` (such as
+        ``"America/New_York"``; UTC by default). Without ``version``, the API answers
+        with its version 1 window, in Eastern time. The reference marks version 1's
+        ``period`` and ``steps`` deprecated here, so unlike
+        :meth:`get_broadcast_action_metrics` this method doesn't take them.
+
+        For a message with translations, pass the action's
+        ``multi_language_branch_action_id`` as ``action_id`` to get the total across
+        languages plus a ``language_variants`` breakdown.
+        """
+        query = _query_string(
+            {"version": version, "start": start, "end": end, "res": res, "tz": tz}
+        )
+        url = self._campaign_action_url(campaign_id, action_id) + "/metrics" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_campaign_action_metrics_links(
+        self, campaign_id, action_id, *, period=None, steps=None, unique=None
+    ):
+        """Return link click metrics for one campaign action over time.
+
+        All options are optional and keyword-only: ``period`` is ``"hours"``,
+        ``"days"``, ``"weeks"`` or ``"months"``, ``steps`` is the number of periods to
+        return, and ``unique=True`` counts each person once per link.
+        """
+        query = _query_string({"period": period, "steps": steps, "unique": unique})
+        url = self._campaign_action_url(campaign_id, action_id) + "/metrics/links" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_campaign_metrics(
+        self, campaign_id, *, version=None, start=None, end=None, res=None, tz=None, type=None
+    ):
+        """Return delivery metrics for a campaign over time.
+
+        ``version``, ``start``, ``end``, ``res`` and ``tz`` work as in
+        :meth:`get_campaign_action_metrics`. ``type`` limits the report to one channel,
+        such as ``"email"`` or ``"push"``. All are optional and keyword-only.
+        """
+        query = _query_string(
+            {
+                "version": version,
+                "start": start,
+                "end": end,
+                "res": res,
+                "tz": tz,
+                "type": type,
+            }
+        )
+        url = self._campaign_url(campaign_id) + "/metrics" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_campaign_metrics_links(self, campaign_id, *, period=None, steps=None, unique=None):
+        """Return link click metrics for a campaign over time.
+
+        ``period``, ``steps`` and ``unique`` work as in
+        :meth:`get_campaign_action_metrics_links`. All are optional and keyword-only.
+        """
+        query = _query_string({"period": period, "steps": steps, "unique": unique})
+        url = self._campaign_url(campaign_id) + "/metrics/links" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_campaign_journey_metrics(self, campaign_id, start, end, resolution):
+        """Return the journey metrics of a campaign (``{"journey_metric": {...}}``).
+
+        Each metric, such as ``started`` or ``converted``, is a list with one count per
+        ``resolution`` step: the journeys that started in that step and went on to reach
+        the metric. ``start`` and ``end`` are Unix timestamps and ``resolution`` is
+        ``"hours"``, ``"days"``, ``"weeks"`` or ``"months"``. All three are required.
+        """
+        for name, value in (("start", start), ("end", end), ("resolution", resolution)):
+            if value is None or value == "":
+                raise CustomerIOException(f"{name} is required")
+        query = _query_string({"start": start, "end": end, "resolution": resolution})
+        url = self._campaign_url(campaign_id) + "/journey_metrics" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def get_campaign_messages(
+        self,
+        campaign_id,
+        *,
+        start=None,
+        limit=None,
+        type=None,
+        metric=None,
+        drafts=None,
+        start_ts=None,
+        end_ts=None,
+        get_tracked_responses=None,
+    ):
+        """Return the deliveries (individual messages) sent by a campaign, a page at a time.
+
+        The response is ``{"messages": [...], "next": "..."}``. All filters are
+        optional and keyword-only: ``start`` is the ``next`` cursor from a previous
+        page, ``limit`` is the page size (the API defaults to 50 and allows up to
+        1000), ``type`` is a channel such as ``"email"``, and ``metric`` (such as
+        ``"delivered"``) keeps the deliveries with that metric. ``drafts=True`` returns
+        drafts instead of sent messages. ``start_ts`` and ``end_ts`` are Unix
+        timestamps; the API searches six months at most, the most recent six months by
+        default. ``get_tracked_responses=True`` adds in-app survey responses to each
+        delivery.
+        """
+        query = _query_string(
+            {
+                "start": start,
+                "limit": limit,
+                "type": type,
+                "metric": metric,
+                "drafts": drafts,
+                "start_ts": start_ts,
+                "end_ts": end_ts,
+                "get_tracked_responses": get_tracked_responses,
+            }
+        )
+        url = self._campaign_url(campaign_id) + "/messages" + query
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def _campaign_url(self, campaign_id):
+        return f"{self.url}/v1/campaigns/{_path_segment('campaign_id', campaign_id)}"
+
+    def _campaign_action_url(self, campaign_id, action_id):
+        action = _path_segment("action_id", action_id)
+        return f"{self._campaign_url(campaign_id)}/actions/{action}"
+
+    def _campaign_action_language_url(self, campaign_id, action_id, language):
+        if language is None:
+            raise CustomerIOException("language is required")
+        language_segment = quote(str(language), safe="")
+        return f"{self._campaign_action_url(campaign_id, action_id)}/language/{language_segment}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
