@@ -1883,8 +1883,12 @@ class APIClient(ClientBase):
 
         * ``keys``: a non-empty list of the keys (strings) of the rows to read, for a
           collection with a key field. Rows come back in the order of ``keys``, and
-          keys that match no row are left out. Each key is sent as its own ``keys``
-          query parameter.
+          keys that match no row are left out. With ``keys`` the API ignores
+          ``cursor`` and ``limit``: a read by key returns every matching row in one
+          response, with no ``next_cursor``. Each key is sent as its own ``keys``
+          query parameter, so a key may hold a comma when you pass more than one; a
+          single key holding a comma is read by the API as a comma-separated list of
+          keys.
         * ``limit``: the most rows in a page, 1 to 1000 (the API's default). A page
           holds up to 4 MB of rows, so it can hold fewer.
         * ``cursor``: the ``next_cursor`` from the previous page; leave it out to
@@ -2039,8 +2043,11 @@ class APIClient(ClientBase):
 
         ``content`` is a list of row dicts, sent as a JSON array, like
         ``[{"sku": "A-100", "price": 19}]``; include every row to keep. The response
-        has the collection's updated ``schema``. A ``content`` that isn't a list
-        raises :class:`CustomerIOException` before anything is sent.
+        has the collection's updated ``schema``. A replace that doesn't finish in time
+        is queued: the API answers 202 with
+        ``{"collection": {...}, "write": {"id": ..., "state": ...}}``, returned as
+        given, and :meth:`get_collection_write` reads the result. A ``content`` that
+        isn't a list raises :class:`CustomerIOException` before anything is sent.
         """
         if not isinstance(content, list):
             raise CustomerIOException("content must be a list")

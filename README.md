@@ -918,7 +918,7 @@ Collections are tables of data, like a product catalog, that your messages can u
 
 * `list_collections()`: the collections in the workspace, each with its `id`, `name` and `schema`.
 * `get_collection(collection_id)`: one collection, without its rows.
-* `get_collection_content(collection_id, ...)`: the collection's rows, as `{"rows": [...], "next_cursor": "..."}`. It takes `limit` (rows per page, up to 1000) and `cursor` (the `next_cursor` from the previous page) to read a page, or `keys`, a list of the keys of the rows to read, for a collection with a key field. `next_cursor` is absent on the last page and on reads by key. Without options it reads the whole collection: the API answers that as JSON Lines, one row per line, and the call returns those rows in the same `{"rows": [...]}` shape, `[]` when there are none. The API answers 400 when a collection is too large to read whole.
+* `get_collection_content(collection_id, ...)`: the collection's rows, as `{"rows": [...], "next_cursor": "..."}`. It takes `limit` (rows per page, up to 1000) and `cursor` (the `next_cursor` from the previous page) to read a page, or `keys`, a list of the keys of the rows to read, for a collection with a key field. With `keys` the API ignores `limit` and `cursor`, and reads a single key holding a comma as a comma-separated list of keys. `next_cursor` is absent on the last page and on reads by key. Without options it reads the whole collection: the API answers that as JSON Lines, one row per line, and the call returns those rows in the same `{"rows": [...]}` shape, `[]` when there are none. The API answers 400 when a collection is too large to read whole.
 * `get_collection_write(collection_id, write_id)`: the result of a write to the collection, kept for 24 hours.
 * `get_collection_sync(collection_id)`: the collection's sync from a collection source, with the last file loaded and the last error. The API answers 404 when the collection has no sync.
 * `get_collection_sync_rejects(collection_id, ...)`: the rows of synced files that couldn't be loaded. It takes `limit` (up to 1000) and `cursor`.
@@ -959,7 +959,7 @@ These take a dict sent as given (a list of row dicts for `update_collection_cont
 
 * `create_collection(collection)`: create a collection. `collection` holds a `name` (required), the rows in either `data` (a list of row dicts) or `url` (a CSV or JSON file), and optionally `key_field`, the field that holds each row's unique key, and `delete_field`, a field that marks a row for deletion. Returns `{"collection": {...}}` with the new collection's `id`.
 * `update_collection(collection_id, updates)`: rename a collection, replace its rows with `data` or `url`, or change `key_field` or `delete_field` (an empty string removes one). A change to `key_field` or `delete_field` is queued: the API answers 202 with `{"collection": {...}, "write": {...}}`, and `get_collection_write` reads how it ends.
-* `update_collection_content(collection_id, content)`: replace all of a collection's rows with `content`, a list of row dicts, sent as a JSON array.
+* `update_collection_content(collection_id, content)`: replace all of a collection's rows with `content`, a list of row dicts, sent as a JSON array. A replace that doesn't finish in time is queued: the API answers 202 with `{"collection": {...}, "write": {...}}`, and `get_collection_write` reads how it ends.
 * `submit_collection_write(collection_id, write)`: add, update or delete rows by key, for a collection with a key field. `write` holds the rows in `data`, a file at a `url`, or a file in a collection source as `source_id` and `path`. A row that sets the delete field to `True` deletes the row with its key. The API queues the write and answers 202 with `{"write": {"id": ..., "state": "queued"}}`.
 * `delete_collection(collection_id)`: delete a collection and its rows. Returns `None`.
 * `create_collection_source(source)`: connect an Amazon S3, Google Cloud Storage or Azure Blob Storage bucket as a collection source, with `name` (required), `provider` (`"s3"`, `"gcs"` or `"azure"`), `bucket`, `prefix`, `region` and `credentials`. The API reads the bucket before saving the source.
@@ -983,6 +983,45 @@ print(client.get_collection_write(collection_id, write["write"]["id"])["write"][
 
 client.delete_collection(collection_id)
 ```
+
+## Send data to the Pipelines API
+
+The `PipelinesClient` sends identify, track, page, screen, group and alias calls to the [Pipelines API](https://docs.customer.io/integrations/api/cdp/), at `cdp.customer.io` (`cdp-eu.customer.io` in the EU). It sends one request per call, with no queue or background flush.
+
+Create it with the secret key (`sk_…`) of your [Customer.io API integration](https://docs.customer.io/integrations/data-in/connections/http-api/); the region comes from the key. A secret key created without a source is refused by the Pipelines API until you attach one. A legacy Data Pipelines source write key works too, and defaults to `Regions.US`; pass `region=Regions.EU` for an EU workspace.
+
+```python
+import os
+
+from customerio import PipelinesClient
+
+cdp = PipelinesClient(os.environ["CIO_API_KEY"])
+
+cdp.identify({"userId": "1", "traits": {"email": "customer@example.com", "plan": "pro"}})
+cdp.track({"userId": "1", "event": "Order Completed", "properties": {"price": 23.45}})
+cdp.page({"userId": "1", "name": "Pricing", "properties": {"path": "/pricing"}})
+cdp.screen({"userId": "1", "name": "Settings"})
+cdp.group({"userId": "1", "groupId": "acme-co", "traits": {"plan": "enterprise"}})
+cdp.alias({"userId": "1", "previousId": "anon-abc-123"})
+cdp.batch(
+    [
+        {"type": "identify", "userId": "1", "traits": {"plan": "pro"}},
+        {"type": "track", "userId": "1", "event": "Subscribed"},
+    ]
+)
+```
+
+* Each call takes a dict sent as given, with the Pipelines field names, which are camelCase (`userId`, `anonymousId`, `groupId`, `previousId`, `messageId`), unlike the rest of this package.
+* `identify`, `track`, `page`, `screen` and `group` need a `userId` or an `anonymousId`; `track` also needs an `event`, and `group` a `groupId`. `alias` needs a `userId` and a `previousId`. `batch` takes a non-empty list of these dicts, each with a `type` (`"identify"`, `"track"`, `"page"`, `"screen"`, `"group"` or `"alias"`), up to 500 KB in all. A missing field raises `CustomerIOException` before anything is sent.
+* Each call, and each batch item, gets a `messageId` (a UUID), a `timestamp` (now, as an ISO-8601 string) and `context.library` when you don't set them. Set your own `messageId` to make a call idempotent, or `timestamp` to backfill; a `datetime` `timestamp` is sent as an ISO-8601 string.
+* Each call returns the API's JSON as a dict and raises `CustomerIOException` on a status outside 2xx.
+
+The constructor also takes:
+
+* `strict_mode=True`: sends `X-Strict-Mode: 1`, so the API checks each payload and answers with an error status instead of accepting and dropping a malformed one.
+* `default_context`: a dict of `context` values, like `{"ip": "...", "locale": "en-US"}`, sent with every call. A call's own `context` wins on a conflict.
+* `url`: a base URL to use instead of the region's, including `/v1`, like `"https://cdp.example.com/v1"`. With an API key it must start with `https://`. A custom `Region` needs it.
+* `retries`, `timeout`, `backoff_factor` and `use_connection_pooling`, as on the other clients.
 
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.

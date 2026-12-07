@@ -2541,6 +2541,14 @@ class TestAPIClient(HTTPSTestCase):
         self.assertEqual(seen_empty[0].body, b"[]")
         self.assertEqual((len(seen), len(seen_empty)), (1, 1))
 
+        # A replace that doesn't finish in time answers 202 with the queued write.
+        seen_queued = self._expect_put("/v1/collections/202/content", rows[:1])
+        self.assertEqual(
+            self.client.update_collection_content(202, rows[:1]),
+            {"collection": {"id": 202}, "write": {"id": "01JD8X4Q", "state": "queued"}},
+        )
+        self.assertEqual(len(seen_queued), 1)
+
     def test_submit_collection_write(self):
         write = {"data": [{"sku": "A-100", "price": 21}, {"sku": "A-101", "deleted": True}]}
         seen = self._expect_post("/v1/collections/7/writes", write)
