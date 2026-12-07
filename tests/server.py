@@ -50,6 +50,21 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        # Reporting webhook deletes answer 204 No Content; the id 404 answers 404, and
+        # the id 200 falls through to the empty 200 below.
+        if self.path.startswith("/v1/reporting_webhooks/") and not self.path.endswith("/200"):
+            if self.path == "/v1/reporting_webhooks/404":
+                response_body = bytes('{"errors":[{"detail":"not found","status":"404"}]}', "utf-8")
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response_body)))
+                self.end_headers()
+                self.wfile.write(response_body)
+                return
+            self.send_response(204)
+            self.end_headers()
+            return
+
         self.send_response(200)
         self.send_header("Content-Length", "0")
         self.end_headers()
