@@ -819,9 +819,9 @@ The API accepts one trigger request every 10 seconds across the workspace and an
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.trigger_broadcast(broadcast_id)`.
 
-## Read one-time sends
+## Read and update one-time sends
 
-You can look up your one-time sends (called newsletters in the API), their content variants, metrics and messages, using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the one-time send and of its content variants. A `language` is a code like `"fr"`; an empty string means the default language.
+You can look up your one-time sends (called newsletters in the API), their content variants, metrics and messages, and change their variants, translations and A/B test groups, using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the one-time send and of its content variants. A `language` is a code like `"fr"`; an empty string means the default language.
 
 * `list_newsletters(...)`: the one-time sends in the workspace. It takes `start` (the `next` cursor from the previous page), `limit` (up to 100) and `sort` (`"asc"` or `"desc"`).
 * `get_newsletter(newsletter_id)`: one one-time send.
@@ -851,6 +851,30 @@ print(metrics["metric"]["series"])
 
 page = client.get_newsletter_messages(newsletter["id"], limit=10, metric="opened")
 print(len(page["messages"]), page.get("next"))
+```
+
+To change a one-time send before it's sent, these take a dict of content fields, such as `subject`, `body` and `preheader_text`:
+
+* `update_newsletter_content(newsletter_id, content_id, content)`: change one variant. Only the fields you send change. Returns `{"content": {...}}`.
+* `create_newsletter_language(newsletter_id, content)`: add a translation. `content` holds the new variant's `language` and the content its channel requires, or the API answers 422: an email needs `subject` and `body`. Optional fields you leave out are copied from the default variant untranslated. Returns `{"newsletter": {...}}`, with the new variant in `content_ids`.
+* `update_newsletter_language(newsletter_id, language, content)`: change the variant in one language, like `update_newsletter_content`. An empty `language` updates the default language. Returns `{"content": {...}}`.
+* `delete_newsletter_language(newsletter_id, language)`: remove a translation. The default language can't be removed, so `language` can't be empty. Returns `None`.
+* `get_newsletter_test_groups(newsletter_id)`: the A/B test groups, each with its `id` and `content_ids`.
+* `create_newsletter_test_group(newsletter_id)`: add a test group, a copy of the current content. Returns `{"newsletter": {...}}`.
+* `get_newsletter_test_group_language(newsletter_id, test_group_id, language)`, `create_newsletter_test_group_language(newsletter_id, test_group_id, content)`, `update_newsletter_test_group_language(newsletter_id, test_group_id, language, content)` and `delete_newsletter_test_group_language(newsletter_id, test_group_id, language)`: the same translation calls for one test group. Use these once a one-time send has A/B test groups.
+
+```python
+client.create_newsletter_language(
+    newsletter_id,
+    {"language": "fr", "subject": "Quoi de neuf", "body": "<p>Bonjour</p>"},
+)
+
+client.update_newsletter_language(newsletter_id, "fr", {"subject": "Quoi de neuf cette semaine"})
+
+group = client.get_newsletter_test_groups(newsletter_id)["test_groups"][0]
+client.update_newsletter_test_group_language(
+    newsletter_id, group["id"], "", {"subject": "What's new this week"}
+)
 ```
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_newsletters()`.

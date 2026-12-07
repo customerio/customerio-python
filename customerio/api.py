@@ -1576,6 +1576,139 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", url)
         return resp.json()
 
+    def get_newsletter_test_groups(self, newsletter_id):
+        """Return the A/B test groups of a one-time send (``{"test_groups": [...]}``).
+
+        Each group has its ``id`` and the ``content_ids`` of its variants.
+        """
+        resp = self.send_request("GET", self._newsletter_url(newsletter_id) + "/test_groups")
+        return resp.json()
+
+    def get_newsletter_test_group_language(self, newsletter_id, test_group_id, language):
+        """Return the content variant of a one-time send A/B test group for a language.
+
+        The response is ``{"content": {...}}``. ``test_group_id`` is an ``id`` from
+        :meth:`get_newsletter_test_groups`. ``language`` works as in
+        :meth:`get_newsletter_language`: an empty string selects the group's default
+        language, and the API answers 400 when the group has no variant in that language.
+        """
+        url = self._newsletter_test_group_language_url(newsletter_id, test_group_id, language)
+        resp = self.send_request("GET", url)
+        return resp.json()
+
+    def update_newsletter_content(self, newsletter_id, content_id, content):
+        """Change one content variant of a one-time send and return it (``{"content": {...}}``).
+
+        ``content`` is a dict of the fields to change, such as ``subject``, ``body``,
+        ``preheader_text``, ``from_id`` or ``reply_to_id``. Only the fields you send
+        change. Content made with the drag-and-drop editor, and Design Studio emails,
+        can't be changed through this request.
+        """
+        if not isinstance(content, dict):
+            raise CustomerIOException("content must be a dict")
+        url = self._newsletter_content_url(newsletter_id, content_id)
+        resp = self.send_request("PUT", url, content)
+        return resp.json()
+
+    def create_newsletter_language(self, newsletter_id, content):
+        """Add a translation to a one-time send and return the one-time send.
+
+        The response is ``{"newsletter": {...}}``, with the new variant in
+        ``content_ids``. ``content`` is a dict with the new variant's ``language``, such
+        as ``"fr"``, and its content. Send the content the one-time send's channel
+        requires, or the API answers 422: an email needs ``subject`` and ``body``, an SMS
+        ``body``. Optional fields you leave out, such as ``preheader_text``, are copied
+        from the default variant untranslated. You can't add a translation to a
+        one-time send that has been sent. For a one-time send with A/B test groups, use
+        :meth:`create_newsletter_test_group_language`.
+        """
+        if not isinstance(content, dict):
+            raise CustomerIOException("content must be a dict")
+        url = self._newsletter_url(newsletter_id) + "/language"
+        resp = self.send_request("POST", url, content)
+        return resp.json()
+
+    def update_newsletter_language(self, newsletter_id, language, content):
+        """Change the variant of a one-time send in one language and return it.
+
+        The response is ``{"content": {...}}``. ``language`` works as in
+        :meth:`get_newsletter_language` (an empty string updates the default language)
+        and ``content`` as in :meth:`update_newsletter_content`: only the fields you
+        send change. For a one-time send with A/B test groups, use
+        :meth:`update_newsletter_test_group_language`.
+        """
+        if not isinstance(content, dict):
+            raise CustomerIOException("content must be a dict")
+        url = self._newsletter_language_url(newsletter_id, language)
+        resp = self.send_request("PUT", url, content)
+        return resp.json()
+
+    def delete_newsletter_language(self, newsletter_id, language):
+        """Delete the translation of a one-time send in one language, such as ``"fr"``.
+
+        The default language can't be deleted, so ``language`` can't be empty. You
+        can't delete a translation of a one-time send that has been sent. For a
+        one-time send with A/B test groups, use
+        :meth:`delete_newsletter_test_group_language`. Returns ``None``: the API answers
+        204 No Content.
+        """
+        newsletter_url = self._newsletter_url(newsletter_id)
+        language_segment = _path_segment("language", language)
+        self.send_request("DELETE", f"{newsletter_url}/language/{language_segment}")
+
+    def create_newsletter_test_group(self, newsletter_id):
+        """Add an A/B test group to a one-time send and return the one-time send.
+
+        The new group is a copy of the one-time send's current content. The request
+        has no body. The response is ``{"newsletter": {...}}``, with the new group's
+        variants in ``content_ids``. You can't add a test group to a one-time send that
+        has been sent.
+        """
+        url = self._newsletter_url(newsletter_id) + "/test_groups"
+        resp = self.send_request("POST", url)
+        return resp.json()
+
+    def create_newsletter_test_group_language(self, newsletter_id, test_group_id, content):
+        """Add a translation to one A/B test group of a one-time send.
+
+        Returns the one-time send (``{"newsletter": {...}}``), with the new variant in
+        ``content_ids``. ``test_group_id`` is an ``id`` from
+        :meth:`get_newsletter_test_groups`, and ``content`` works as in
+        :meth:`create_newsletter_language`, including the content the channel requires.
+        """
+        if not isinstance(content, dict):
+            raise CustomerIOException("content must be a dict")
+        url = self._newsletter_test_group_url(newsletter_id, test_group_id) + "/language"
+        resp = self.send_request("POST", url, content)
+        return resp.json()
+
+    def update_newsletter_test_group_language(
+        self, newsletter_id, test_group_id, language, content
+    ):
+        """Change the variant of a one-time send A/B test group in one language.
+
+        Returns the variant (``{"content": {...}}``). ``language`` works as in
+        :meth:`get_newsletter_test_group_language` (an empty string updates the group's
+        default language) and ``content`` as in :meth:`update_newsletter_content`: only
+        the fields you send change.
+        """
+        if not isinstance(content, dict):
+            raise CustomerIOException("content must be a dict")
+        url = self._newsletter_test_group_language_url(newsletter_id, test_group_id, language)
+        resp = self.send_request("PUT", url, content)
+        return resp.json()
+
+    def delete_newsletter_test_group_language(self, newsletter_id, test_group_id, language):
+        """Delete the translation of a one-time send A/B test group in one language.
+
+        As in :meth:`delete_newsletter_language`, the default language can't be
+        deleted, so ``language`` can't be empty. Returns ``None``: the API answers 204
+        No Content.
+        """
+        test_group_url = self._newsletter_test_group_url(newsletter_id, test_group_id)
+        language_segment = _path_segment("language", language)
+        self.send_request("DELETE", f"{test_group_url}/language/{language_segment}")
+
     def _newsletter_url(self, newsletter_id):
         return f"{self.url}/v1/newsletters/{_path_segment('newsletter_id', newsletter_id)}"
 
@@ -1588,6 +1721,17 @@ class APIClient(ClientBase):
             raise CustomerIOException("language is required")
         language_segment = quote(str(language), safe="")
         return f"{self._newsletter_url(newsletter_id)}/language/{language_segment}"
+
+    def _newsletter_test_group_url(self, newsletter_id, test_group_id):
+        test_group = _path_segment("test_group_id", test_group_id)
+        return f"{self._newsletter_url(newsletter_id)}/test_group/{test_group}"
+
+    def _newsletter_test_group_language_url(self, newsletter_id, test_group_id, language):
+        if language is None:
+            raise CustomerIOException("language is required")
+        language_segment = quote(str(language), safe="")
+        test_group_url = self._newsletter_test_group_url(newsletter_id, test_group_id)
+        return f"{test_group_url}/language/{language_segment}"
 
     def _build_session(self):
         session = super()._build_session()
