@@ -108,7 +108,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         # Whole-collection reads answer JSON Lines, one row per line, or null for a
         # collection with no rows; the collection and source id 404 answer 404.
-        if self.path.startswith(("/v1/collections/404", "/v1/collections/sources/404")):
+        # Sender identity 404 answers 404 (unknown or unused sender), and sender 5's
+        # usage has null lists, as the API sends for a list with nothing in it.
+        if self.path.startswith(
+            ("/v1/collections/404", "/v1/collections/sources/404", "/v1/sender_identities/404")
+        ):
             response_body = bytes('{"errors":[{"detail":"not found","status":"404"}]}', "utf-8")
             self.send_response(404)
             self.send_header("Content-Type", "application/json")
@@ -118,6 +122,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path in COLLECTION_CONTENT:
             response_body = bytes(COLLECTION_CONTENT[self.path], "utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+        if self.path == "/v1/sender_identities/5/used_by":
+            usage = {"campaigns": [301, 302], "sent_newsletters": None, "draft_newsletters": [77]}
+            response_body = bytes(json.dumps(usage), "utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(response_body)))

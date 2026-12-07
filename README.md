@@ -1016,6 +1016,32 @@ client.delete_asset_folder(folder["id"])
 
 A missing `data`, `filename` or folder `name`, or a body that isn't a dict, raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
 
+## Read sender identities
+
+Senders are who your messages are "from". The `APIClient` reads them with an [app key](https://customer.io/docs/managing-credentials#app-api-keys); sender ids are numeric.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+# Every sender that isn't hidden, newest first, 50 at a time.
+start = None
+while True:
+    page = client.list_sender_identities(start=start, limit=50, sort="desc", hidden=False)
+    if not page["sender_identities"]:
+        break
+    for sender in page["sender_identities"]:
+        print(sender["id"], sender["address"], sender["template_type"])
+    start = page["next"]
+```
+
+* `list_sender_identities(...)` returns `{"sender_identities": [...], "next": ...}`. It takes the keyword-only `start` (the `next` cursor from a previous page), `limit` (up to 100, default 10), `sort` (`"asc"`, the default, or `"desc"`, by id) and `hidden`. `hidden` is a filter: `True` returns only hidden senders, `False` only the ones that aren't hidden, and leaving it out returns both. Every page that has senders carries a `next`, so paging ends on an empty page.
+* `get_sender_identity(sender_id)` returns `{"sender_identity": {...}}`.
+* `get_sender_identity_used_by(sender_id)` returns `{"campaigns": [...], "sent_newsletters": [...], "draft_newsletters": [...]}`. `campaigns` holds one id for each campaign or API-triggered broadcast message that uses the sender (not campaign or action ids); `sent_newsletters` and `draft_newsletters` hold the content ids of the one-time send variants that use it (a one-time send's `content_ids`), not newsletter ids. A list with nothing in it may be `None`.
+
+The API answers 404 for an unknown sender, and `get_sender_identity_used_by` also answers 404 for a sender nothing uses; both raise `CustomerIOException` with `status_code` 404. A missing `sender_id` raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
+
 ## Send data to the Pipelines API
 
 The `PipelinesClient` sends identify, track, page, screen, group and alias calls to the [Pipelines API](https://docs.customer.io/integrations/api/cdp/), at `cdp.customer.io` (`cdp-eu.customer.io` in the EU). It sends one request per call, with no queue or background flush.

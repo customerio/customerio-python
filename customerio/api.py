@@ -2361,6 +2361,64 @@ class APIClient(ClientBase):
     def _asset_folder_url(self, folder_id):
         return f"{self.url}/v1/assets/folders/{_path_segment('folder_id', folder_id)}"
 
+    def list_sender_identities(self, *, start=None, limit=None, sort=None, hidden=None):
+        """Return a page of the workspace's senders (``{"sender_identities": [...], "next": ...}``).
+
+        Senders are who messages are "from". Each has its numeric ``id``, ``name``,
+        ``email``, ``address`` (``name <email>``), ``template_type`` (``"email"`` or
+        ``"phone"``), ``phone`` (for SMS senders), ``auto_generated``, ``hidden`` and
+        ``deduplicate_id``.
+
+        The options are keyword-only, left out of the request when ``None``:
+
+        * ``start``: the ``next`` cursor from a previous page.
+        * ``limit``: senders per page, up to 100; the default is 10.
+        * ``sort``: ``"asc"`` (the default) or ``"desc"``, by ``id``.
+        * ``hidden``: a filter, not an "include hidden" switch. ``True`` returns only
+          the hidden senders, ``False`` only the ones that aren't hidden, and
+          ``None`` returns both.
+
+        ``next`` is set on every page that has senders, the last one too, so paging
+        ends on a page with no senders.
+        """
+        query = _query_string({"start": start, "limit": limit, "sort": sort, "hidden": hidden})
+        resp = self.send_request("GET", f"{self.url}/v1/sender_identities{query}")
+        return resp.json()
+
+    def get_sender_identity(self, sender_id):
+        """Return the sender with the given numeric id (``{"sender_identity": {...}}``).
+
+        The sender has the fields :meth:`list_sender_identities` describes. The API
+        answers 404 for an unknown id, raised as :class:`CustomerIOException` with
+        ``status_code`` 404.
+        """
+        resp = self.send_request("GET", self._sender_identity_url(sender_id))
+        return resp.json()
+
+    def get_sender_identity_used_by(self, sender_id):
+        """Return what uses a sender, as lists of ids.
+
+        The response is ``{"campaigns": [...], "sent_newsletters": [...],
+        "draft_newsletters": [...]}``:
+
+        * ``campaigns``: one id for each campaign (automation) or API-triggered
+          broadcast message that uses the sender. These ids identify the message,
+          not the campaign, and they aren't action ids either.
+        * ``sent_newsletters`` and ``draft_newsletters``: the content ids of the
+          variants of sent and draft one-time sends that use the sender (a one-time
+          send's ``content_ids``, the ``id`` of each item
+          :meth:`get_newsletter_contents` returns), not newsletter ids.
+
+        A list with nothing in it may be ``None`` (JSON ``null``) rather than empty.
+        The API answers 404 both for an unknown sender and for a sender that nothing
+        uses, raised as :class:`CustomerIOException` with ``status_code`` 404.
+        """
+        resp = self.send_request("GET", self._sender_identity_url(sender_id) + "/used_by")
+        return resp.json()
+
+    def _sender_identity_url(self, sender_id):
+        return f"{self.url}/v1/sender_identities/{_path_segment('sender_id', sender_id)}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
