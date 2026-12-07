@@ -667,6 +667,30 @@ archived = client.get_archived_message(message["id"])["archived_message"]
 
 With the one key `Client`, the same calls are on `cio.api_client`.
 
+## Manage snippets
+
+Snippets are pieces of reusable content, like a common footer for your emails. The `APIClient` lists, creates, updates and deletes them with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Each call returns the API's JSON as a dict.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+for snippet in client.list_snippets()["snippets"]:
+    print(snippet["name"], snippet["updated_at"])
+
+client.create_snippet("footer", "<p>Thanks for reading, {{ customer.first_name }}</p>")
+client.update_snippet("footer", "<p>Thanks for reading</p>")
+client.delete_snippet("footer")
+```
+
+* A snippet's `name` is unique in the workspace, and its `value` is plain text or Liquid. Both are required strings; the API trims leading and trailing whitespace from them and refuses blank ones.
+* `create_snippet(name, value)` returns `{"snippet": {...}}`. The API answers 422 when a snippet with that name already exists.
+* `update_snippet(name, value)` creates the snippet with that name, or updates its value when it exists, and returns `{"snippet": {...}}`.
+* `delete_snippet(name)` returns `None`. Only a snippet that is not in use can be deleted; the API answers 400 for one that is.
+
+With the one key `Client`, the same calls are on `cio.api_client`.
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 

@@ -33,6 +33,23 @@ class Handler(BaseHTTPRequestHandler):
     """
 
     def do_DELETE(self):
+        # Snippet deletes answer 204 No Content; the name "in use" answers 400.
+        if self.path.startswith("/v1/snippets/"):
+            if self.path == "/v1/snippets/in%20use":
+                response_body = bytes(
+                    '{"errors":[{"detail":"unable to delete snippet in use","status":"400"}]}',
+                    "utf-8",
+                )
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response_body)))
+                self.end_headers()
+                self.wfile.write(response_body)
+                return
+            self.send_response(204)
+            self.end_headers()
+            return
+
         self.send_response(200)
         self.send_header("Content-Length", "0")
         self.end_headers()

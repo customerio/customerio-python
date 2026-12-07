@@ -1141,6 +1141,95 @@ class TestAPIClient(HTTPSTestCase):
                     method(message_id)
         self.assertEqual(requests_seen, [])
 
+    def test_list_snippets(self):
+        seen = self._expect_get("/v1/snippets")
+        self.assertEqual(self.client.list_snippets(), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_create_snippet(self):
+        requests_seen = []
+        value = "<p>Thanks for reading, {{ customer.first_name }}</p>"
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/snippets",
+                    "body": {"name": "footer", "value": value},
+                },
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertEqual(self.client.create_snippet("footer", value), {})
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_update_snippet(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "PUT",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/snippets",
+                    "body": {"name": "footer", "value": "<p>Thanks for reading</p>"},
+                },
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertEqual(self.client.update_snippet("footer", "<p>Thanks for reading</p>"), {})
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_snippet_writes_require_name_and_value(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for method in (self.client.create_snippet, self.client.update_snippet):
+            for bad in (None, "", 5):
+                with self.assertRaisesRegex(CustomerIOException, "^name is required$"):
+                    method(bad, "value")
+                with self.assertRaisesRegex(CustomerIOException, "^value is required$"):
+                    method("footer", bad)
+        self.assertEqual(requests_seen, [])
+
+    def test_delete_snippet(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "DELETE")
+            self.assertIsNone(request.body)
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            self.assertTrue(
+                request.url.endswith("/v1/snippets/order%20footer%2Fv2%3F"),
+                f"url: {request.url} expected suffix: /v1/snippets/order%20footer%2Fv2%3F",
+            )
+            self.assertEqual(resp.status_code, 204)
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertIsNone(self.client.delete_snippet("order footer/v2?"))
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_delete_snippet_in_use(self):
+        with self.assertRaises(CustomerIOException) as ctx:
+            self.client.delete_snippet("in use")
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_delete_snippet_requires_name(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for name in (None, ""):
+            with self.assertRaises(CustomerIOException):
+                self.client.delete_snippet(name)
+        self.assertEqual(requests_seen, [])
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},
