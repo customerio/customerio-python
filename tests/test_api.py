@@ -2323,6 +2323,152 @@ class TestAPIClient(HTTPSTestCase):
             c.schedule_newsletter(7, {"scheduled_at": 1719849600})
         self.assertEqual(requests_seen, [])
 
+    def test_list_collections(self):
+        seen = self._expect_get("/v1/collections")
+        self.assertEqual(self.client.list_collections(), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_collection(self):
+        seen = self._expect_get("/v1/collections/7")
+        self.assertEqual(self.client.get_collection(7), {})
+        self.client.get_collection("7")
+        self.assertEqual(len(seen), 2)
+
+    def test_get_collection_content_whole_reads_json_lines(self):
+        seen = self._expect_get("/v1/collections/3/content")
+        self.assertEqual(
+            self.client.get_collection_content(3),
+            {
+                "rows": [
+                    {"sku": "A-1", "price": 1},
+                    {"sku": "A-2", "price": 2},
+                    {"sku": "A-3", "tags": ["a", "b"]},
+                ]
+            },
+        )
+        self.client.get_collection_content("3", keys=None, cursor=None, limit=None)
+        self.assertEqual(len(seen), 2)
+
+    def test_get_collection_content_whole_without_rows(self):
+        # The API answers null for a collection with no rows.
+        self.assertEqual(self.client.get_collection_content(4), {"rows": []})
+        self.assertEqual(self.client.get_collection_content(5), {"rows": []})
+
+    def test_get_collection_content_whole_one_row(self):
+        # One row without a trailing newline, decoded as UTF-8.
+        self.assertEqual(
+            self.client.get_collection_content(6),
+            {"rows": [{"sku": "A-1", "note": "caf\u00e9"}]},
+        )
+
+    def test_get_collection_content_page(self):
+        seen = self._expect_get("/v1/collections/3/content?cursor=MS40%3D&limit=2")
+        self.assertEqual(self.client.get_collection_content(3, cursor="MS40=", limit=2), {})
+
+        self._expect_get("/v1/collections/3/content?limit=1")
+        self.assertEqual(self.client.get_collection_content(3, limit=1), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_collection_content_keys(self):
+        seen = self._expect_get("/v1/collections/3/content?keys=B-2&keys=A-1&keys=a%2Cb+c")
+        self.assertEqual(self.client.get_collection_content(3, keys=["B-2", "A-1", "a,b c"]), {})
+
+        self._expect_get("/v1/collections/3/content?keys=A-1&cursor=MS40&limit=5")
+        self.client.get_collection_content(3, keys=("A-1",), cursor="MS40", limit=5)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_collection_content_requires_valid_keys(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for keys in ([], (), [""], ["A-1", None], [5], "A-1", {"A-1"}):
+            with self.assertRaisesRegex(
+                CustomerIOException, "^keys must be a non-empty list of non-empty strings$"
+            ):
+                self.client.get_collection_content(3, keys=keys)
+        self.assertEqual(requests_seen, [])
+
+    def test_get_collection_write(self):
+        seen = self._expect_get("/v1/collections/7/writes/01JD8X4Q")
+        self.assertEqual(self.client.get_collection_write(7, "01JD8X4Q"), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_collection_sync(self):
+        seen = self._expect_get("/v1/collections/7/sync")
+        self.assertEqual(self.client.get_collection_sync(7), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_collection_sync_rejects(self):
+        seen = self._expect_get("/v1/collections/7/sync/rejects")
+        self.assertEqual(self.client.get_collection_sync_rejects(7), {})
+
+        self._expect_get("/v1/collections/7/sync/rejects?cursor=MS40%3D&limit=5")
+        self.client.get_collection_sync_rejects(7, cursor="MS40=", limit=5)
+        self.assertEqual(len(seen), 1)
+
+    def test_list_collection_sources(self):
+        seen = self._expect_get("/v1/collections/sources")
+        self.assertEqual(self.client.list_collection_sources(), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_collection_source(self):
+        seen = self._expect_get("/v1/collections/sources/src_01")
+        self.assertEqual(self.client.get_collection_source("src_01"), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_collection_ids_are_escaped(self):
+        seen = self._expect_get("/v1/collections/1%2F2%3F/writes/a%2Fb%3Fc")
+        self.client.get_collection_write("1/2?", "a/b?c")
+
+        self._expect_get("/v1/collections/sources/a%2F..%2Fb")
+        self.client.get_collection_source("a/../b")
+        self.assertEqual(len(seen), 1)
+
+    def test_collection_methods_take_options_by_keyword_only(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for call in (
+            lambda: self.client.get_collection_content(3, ["A-1"]),
+            lambda: self.client.get_collection_sync_rejects(3, "MS40"),
+        ):
+            with self.assertRaises(TypeError):
+                call()
+        self.assertEqual(requests_seen, [])
+
+    def test_collection_methods_require_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        c = self.client
+        for missing in (None, ""):
+            for method, args in (
+                (c.get_collection, (missing,)),
+                (c.get_collection_content, (missing,)),
+                (c.get_collection_write, (missing, "01JD8X4Q")),
+                (c.get_collection_sync, (missing,)),
+                (c.get_collection_sync_rejects, (missing,)),
+            ):
+                with self.assertRaisesRegex(CustomerIOException, "^collection_id is required$"):
+                    method(*args)
+            with self.assertRaisesRegex(CustomerIOException, "^write_id is required$"):
+                c.get_collection_write(7, missing)
+            with self.assertRaisesRegex(CustomerIOException, "^source_id is required$"):
+                c.get_collection_source(missing)
+        self.assertEqual(requests_seen, [])
+
+    def test_collection_not_found(self):
+        c = self.client
+        for call in (
+            lambda: c.get_collection(404),
+            lambda: c.get_collection_content(404),
+            lambda: c.get_collection_content(404, limit=2),
+            lambda: c.get_collection_write(404, "01JD8X4Q"),
+            lambda: c.get_collection_sync(404),
+            lambda: c.get_collection_sync_rejects(404),
+            lambda: c.get_collection_source("404"),
+        ):
+            with self.assertRaises(CustomerIOException) as ctx:
+                call()
+            self.assertEqual(ctx.exception.status_code, 404)
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},

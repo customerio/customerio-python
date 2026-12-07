@@ -912,6 +912,47 @@ client.delete_newsletter(newsletter_id)
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_newsletters()`.
 
+## Read collections
+
+Collections are tables of data, like a product catalog, that your messages can use. The `APIClient` reads them with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). A `collection_id` is the collection's numeric id; write and source ids are strings.
+
+* `list_collections()`: the collections in the workspace, each with its `id`, `name` and `schema`.
+* `get_collection(collection_id)`: one collection, without its rows.
+* `get_collection_content(collection_id, ...)`: the collection's rows, as `{"rows": [...], "next_cursor": "..."}`. It takes `limit` (rows per page, up to 1000) and `cursor` (the `next_cursor` from the previous page) to read a page, or `keys`, a list of the keys of the rows to read, for a collection with a key field. `next_cursor` is absent on the last page and on reads by key. Without options it reads the whole collection: the API answers that as JSON Lines, one row per line, and the call returns those rows in the same `{"rows": [...]}` shape, `[]` when there are none. The API answers 400 when a collection is too large to read whole.
+* `get_collection_write(collection_id, write_id)`: the result of a write to the collection, kept for 24 hours.
+* `get_collection_sync(collection_id)`: the collection's sync from a collection source, with the last file loaded and the last error. The API answers 404 when the collection has no sync.
+* `get_collection_sync_rejects(collection_id, ...)`: the rows of synced files that couldn't be loaded. It takes `limit` (up to 1000) and `cursor`.
+* `list_collection_sources()` and `get_collection_source(source_id)`: the cloud storage buckets connected as collection sources, without their credentials.
+
+The options are keyword-only, left out of the request when `None`. An empty `keys` list raises `CustomerIOException` before anything is sent. Each call returns the API's JSON as a dict.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+collection = next(c for c in client.list_collections()["collections"] if c["name"] == "products")
+
+# A small collection, read whole.
+for row in client.get_collection_content(collection["id"])["rows"]:
+    print(row["sku"])
+
+# Any collection, a page at a time.
+cursor = None
+while True:
+    page = client.get_collection_content(collection["id"], limit=500, cursor=cursor)
+    for row in page["rows"]:
+        print(row["sku"])
+    cursor = page.get("next_cursor")
+    if cursor is None:
+        break
+
+# Rows by key, when the collection has a key field.
+rows = client.get_collection_content(collection["id"], keys=["A-100", "A-101"])["rows"]
+```
+
+With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_collections()`.
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 
