@@ -984,6 +984,45 @@ print(client.get_collection_write(collection_id, write["write"]["id"])["write"][
 client.delete_collection(collection_id)
 ```
 
+## Send data to the Pipelines API
+
+The `PipelinesClient` sends identify, track, page, screen, group and alias calls to the [Pipelines API](https://docs.customer.io/integrations/api/cdp/), at `cdp.customer.io` (`cdp-eu.customer.io` in the EU). It sends one request per call, with no queue or background flush.
+
+Create it with the secret key (`sk_…`) of your [Customer.io API integration](https://docs.customer.io/integrations/data-in/connections/http-api/); the region comes from the key. A secret key created without a source is refused by the Pipelines API until you attach one. A legacy Data Pipelines source write key works too, and defaults to `Regions.US`; pass `region=Regions.EU` for an EU workspace.
+
+```python
+import os
+
+from customerio import PipelinesClient
+
+cdp = PipelinesClient(os.environ["CIO_API_KEY"])
+
+cdp.identify({"userId": "1", "traits": {"email": "customer@example.com", "plan": "pro"}})
+cdp.track({"userId": "1", "event": "Order Completed", "properties": {"price": 23.45}})
+cdp.page({"userId": "1", "name": "Pricing", "properties": {"path": "/pricing"}})
+cdp.screen({"userId": "1", "name": "Settings"})
+cdp.group({"userId": "1", "groupId": "acme-co", "traits": {"plan": "enterprise"}})
+cdp.alias({"userId": "1", "previousId": "anon-abc-123"})
+cdp.batch(
+    [
+        {"type": "identify", "userId": "1", "traits": {"plan": "pro"}},
+        {"type": "track", "userId": "1", "event": "Subscribed"},
+    ]
+)
+```
+
+* Each call takes a dict sent as given, with the Pipelines field names, which are camelCase (`userId`, `anonymousId`, `groupId`, `previousId`, `messageId`), unlike the rest of this package.
+* `identify`, `track`, `page`, `screen` and `group` need a `userId` or an `anonymousId`; `track` also needs an `event`, and `group` a `groupId`. `alias` needs a `userId` and a `previousId`. `batch` takes a non-empty list of these dicts, each with a `type` (`"identify"`, `"track"`, `"page"`, `"screen"`, `"group"` or `"alias"`), up to 500 KB in all. A missing field raises `CustomerIOException` before anything is sent.
+* Each call, and each batch item, gets a `messageId` (a UUID), a `timestamp` (now, as an ISO-8601 string) and `context.library` when you don't set them. Set your own `messageId` to make a call idempotent, or `timestamp` to backfill; a `datetime` `timestamp` is sent as an ISO-8601 string.
+* Each call returns the API's JSON as a dict and raises `CustomerIOException` on a status outside 2xx.
+
+The constructor also takes:
+
+* `strict_mode=True`: sends `X-Strict-Mode: 1`, so the API checks each payload and answers with an error status instead of accepting and dropping a malformed one.
+* `default_context`: a dict of `context` values, like `{"ip": "...", "locale": "en-US"}`, sent with every call. A call's own `context` wins on a conflict.
+* `url`: a base URL to use instead of the region's, including `/v1`, like `"https://cdp.example.com/v1"`. With an API key it must start with `https://`. A custom `Region` needs it.
+* `retries`, `timeout`, `backoff_factor` and `use_connection_pooling`, as on the other clients.
+
 ## Notes
 - The Customer.io Python SDK depends on the [`Requests`](https://pypi.org/project/requests/) library which includes [`urllib3`](https://pypi.org/project/urllib3/) as a transitive dependency.  The [`Requests`](https://pypi.org/project/requests/) library leverages connection pooling defined in [`urllib3`](https://pypi.org/project/urllib3/).  [`urllib3`](https://pypi.org/project/urllib3/) only attempts to retry invocations of `HTTP` methods which are understood to be idempotent (See: [`Retry.DEFAULT_ALLOWED_METHODS`](https://github.com/urllib3/urllib3/blob/main/src/urllib3/util/retry.py#L184)).  Since the `POST` method is not considered to be idempotent, any invocations which require `POST` are not retried.
 
