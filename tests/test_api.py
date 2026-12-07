@@ -1361,6 +1361,203 @@ class TestAPIClient(HTTPSTestCase):
         self.client.get_reporting_webhook("1/2?")
         self.assertEqual(len(seen), 1)
 
+    def test_list_campaigns(self):
+        seen = self._expect_get("/v1/campaigns")
+        self.assertEqual(self.client.list_campaigns(), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_campaign(self):
+        seen = self._expect_get("/v1/campaigns/5")
+        self.assertEqual(self.client.get_campaign(5), {})
+
+        self._expect_get("/v1/campaigns/5")
+        self.client.get_campaign("5")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_campaign_actions(self):
+        seen = self._expect_get("/v1/campaigns/5/actions")
+        self.assertEqual(self.client.get_campaign_actions(5), {})
+
+        self._expect_get("/v1/campaigns/5/actions?start=abc%3D&limit=5&sort=desc")
+        self.client.get_campaign_actions(5, start="abc=", limit=5, sort="desc")
+
+        self._expect_get("/v1/campaigns/5/actions?start=abc%3D")
+        self.client.get_campaign_actions(5, start="abc=")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_campaign_action(self):
+        seen = self._expect_get("/v1/campaigns/5/actions/21")
+        self.assertEqual(self.client.get_campaign_action(5, 21), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_get_campaign_action_language(self):
+        seen = self._expect_get("/v1/campaigns/5/actions/21/language/pt-BR")
+        self.assertEqual(self.client.get_campaign_action_language(5, 21, "pt-BR"), {})
+
+        # An empty language selects the default language.
+        self._expect_get("/v1/campaigns/5/actions/21/language/")
+        self.client.get_campaign_action_language(5, 21, "")
+
+        self._expect_get("/v1/campaigns/5/actions/21/language/a%2Fb")
+        self.client.get_campaign_action_language(5, 21, "a/b")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_campaign_action_metrics(self):
+        seen = self._expect_get("/v1/campaigns/5/actions/21/metrics")
+        self.assertEqual(self.client.get_campaign_action_metrics(5, 21), {})
+
+        self._expect_get(
+            "/v1/campaigns/5/actions/21/metrics?version=2&start=1735718400&end=1735804800"
+            "&res=days&tz=America%2FNew_York"
+        )
+        self.client.get_campaign_action_metrics(
+            5,
+            21,
+            version="2",
+            start=1735718400,
+            end=1735804800,
+            res="days",
+            tz="America/New_York",
+        )
+        self.assertEqual(len(seen), 1)
+
+    def test_get_campaign_action_metrics_links(self):
+        seen = self._expect_get("/v1/campaigns/5/actions/21/metrics/links?period=days&steps=2")
+        self.client.get_campaign_action_metrics_links(5, 21, period="days", steps=2)
+
+        self._expect_get("/v1/campaigns/5/actions/21/metrics/links?unique=false")
+        self.client.get_campaign_action_metrics_links(5, 21, unique=False)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_campaign_metrics(self):
+        seen = self._expect_get("/v1/campaigns/5/metrics")
+        self.assertEqual(self.client.get_campaign_metrics(5), {})
+
+        self._expect_get(
+            "/v1/campaigns/5/metrics?version=2&start=1735718400&end=1735804800"
+            "&res=weeks&tz=UTC&type=email"
+        )
+        self.client.get_campaign_metrics(
+            5,
+            version="2",
+            start=1735718400,
+            end=1735804800,
+            res="weeks",
+            tz="UTC",
+            type="email",
+        )
+        self.assertEqual(len(seen), 1)
+
+    def test_get_campaign_metrics_links(self):
+        seen = self._expect_get("/v1/campaigns/5/metrics/links?period=weeks&steps=4&unique=true")
+        self.client.get_campaign_metrics_links(5, period="weeks", steps=4, unique=True)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_campaign_journey_metrics(self):
+        seen = self._expect_get(
+            "/v1/campaigns/5/journey_metrics?start=1735718400&end=1735804800&resolution=days"
+        )
+        self.assertEqual(
+            self.client.get_campaign_journey_metrics(5, 1735718400, 1735804800, "days"), {}
+        )
+
+        self._expect_get(
+            "/v1/campaigns/5/journey_metrics?start=1735718400&end=1735804800&resolution=months"
+        )
+        self.client.get_campaign_journey_metrics(
+            5, start=1735718400, end=1735804800, resolution="months"
+        )
+        self.assertEqual(len(seen), 1)
+
+    def test_get_campaign_journey_metrics_requires_window(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for missing in (None, ""):
+            with self.assertRaisesRegex(CustomerIOException, "^start is required$"):
+                self.client.get_campaign_journey_metrics(5, missing, 1735804800, "days")
+            with self.assertRaisesRegex(CustomerIOException, "^end is required$"):
+                self.client.get_campaign_journey_metrics(5, 1735718400, missing, "days")
+            with self.assertRaisesRegex(CustomerIOException, "^resolution is required$"):
+                self.client.get_campaign_journey_metrics(5, 1735718400, 1735804800, missing)
+        with self.assertRaises(TypeError):
+            self.client.get_campaign_journey_metrics(5)
+        self.assertEqual(requests_seen, [])
+
+    def test_get_campaign_messages(self):
+        seen = self._expect_get("/v1/campaigns/5/messages")
+        self.assertEqual(self.client.get_campaign_messages(5), {})
+
+        self._expect_get(
+            "/v1/campaigns/5/messages?start=abc%3D&limit=10&type=email&metric=opened"
+            "&drafts=true&start_ts=1700000000&end_ts=1700086400&get_tracked_responses=false"
+        )
+        self.client.get_campaign_messages(
+            5,
+            start="abc=",
+            limit=10,
+            type="email",
+            metric="opened",
+            drafts=True,
+            start_ts=1700000000,
+            end_ts=1700086400,
+            get_tracked_responses=False,
+        )
+
+        self._expect_get("/v1/campaigns/5/messages?drafts=false")
+        self.client.get_campaign_messages(5, drafts=False)
+        self.assertEqual(len(seen), 1)
+
+    def test_campaign_methods_take_options_by_keyword_only(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        calls = (
+            lambda: self.client.get_campaign_actions(5, "abc="),
+            lambda: self.client.get_campaign_action_metrics(5, 21, "2"),
+            lambda: self.client.get_campaign_action_metrics_links(5, 21, "days"),
+            lambda: self.client.get_campaign_metrics(5, "2"),
+            lambda: self.client.get_campaign_metrics_links(5, "days"),
+            lambda: self.client.get_campaign_messages(5, "abc="),
+        )
+        for call in calls:
+            with self.assertRaises(TypeError):
+                call()
+        self.assertEqual(requests_seen, [])
+
+    def test_campaign_methods_require_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for missing in (None, ""):
+            for method in (
+                self.client.get_campaign,
+                self.client.get_campaign_actions,
+                self.client.get_campaign_metrics,
+                self.client.get_campaign_metrics_links,
+                self.client.get_campaign_messages,
+            ):
+                with self.assertRaisesRegex(CustomerIOException, "^campaign_id is required$"):
+                    method(missing)
+            with self.assertRaisesRegex(CustomerIOException, "^campaign_id is required$"):
+                self.client.get_campaign_journey_metrics(missing, 1735718400, 1735804800, "days")
+            with self.assertRaisesRegex(CustomerIOException, "^campaign_id is required$"):
+                self.client.get_campaign_action(missing, 21)
+            for method in (
+                self.client.get_campaign_action,
+                self.client.get_campaign_action_metrics,
+                self.client.get_campaign_action_metrics_links,
+            ):
+                with self.assertRaisesRegex(CustomerIOException, "^action_id is required$"):
+                    method(5, missing)
+            with self.assertRaisesRegex(CustomerIOException, "^action_id is required$"):
+                self.client.get_campaign_action_language(5, missing, "fr")
+        with self.assertRaisesRegex(CustomerIOException, "^language is required$"):
+            self.client.get_campaign_action_language(5, 21, None)
+        self.assertEqual(requests_seen, [])
+
+    def test_campaign_ids_are_escaped(self):
+        seen = self._expect_get("/v1/campaigns/1%2F2%3F/actions/3%2F4")
+        self.client.get_campaign_action("1/2?", "3/4")
+        self.assertEqual(len(seen), 1)
+
     def test_update_customer_optouts(self):
         optouts = [
             {"from": "+15551234567", "optout": True, "channel": "sms"},
