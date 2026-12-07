@@ -1068,6 +1068,21 @@ print(link["url"])
 
 Both lists are empty when the workspace has no topics or no channel options. `get_subscription_center_token` takes the person's id or their `cio_id` without a `cio_` prefix. The API doesn't look people up by email address or by a `cio_`-prefixed `cio_id`; those, and an id that matches nobody, answer 400, raised as `CustomerIOException` with `status_code` 400. A missing `customer_id` raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
 
+## List Customer.io's IP addresses
+
+The `APIClient` lists the IP addresses Customer.io sends from, for allowlisting.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+for address in client.list_ip_addresses()["ip_addresses"]:
+    print(address)
+```
+
+`list_ip_addresses()` returns `{"ip_addresses": [...]}`, each item an IP address as a plain string, such as `"35.188.196.183"`. It takes no parameters. With the one key `Client`, the same call is on `cio.api_client`.
+
 ## Send data to the Pipelines API
 
 The `PipelinesClient` sends identify, track, page, screen, group and alias calls to the [Pipelines API](https://docs.customer.io/integrations/api/cdp/), at `cdp.customer.io` (`cdp-eu.customer.io` in the EU). It sends one request per call, with no queue or background flush.
