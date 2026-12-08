@@ -54,6 +54,30 @@ WORKSPACES = {
     ]
 }
 
+AUDIT_LOG = {
+    "data": {
+        "id": 9001,
+        "timestamp": 1764547200,
+        "account_id": 0,
+        "user_id": 7,
+        "ip_addr": "192.0.2.10",
+        "object_type": "Segment",
+        "object_id": "12",
+        "version": 2,
+        "action": "Updated",
+        "data": {"name": "Made-up segment"},
+        "changed_from": {"name": "Old name"},
+        "changed_to": {"name": "Made-up segment"},
+    },
+    "user": {"user_id": 7, "email": "teammate@example.com"},
+}
+
+AUDIT_LOG_PAGE = {
+    "data": [AUDIT_LOG["data"]],
+    "users": [AUDIT_LOG["user"]],
+    "pagination": {"limit": 20, "sort_order": "desc", "next_cursor": 0},
+}
+
 
 class Handler(BaseHTTPRequestHandler):
     """Handler definition for the testing server instance.
@@ -169,6 +193,28 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/v1/sender_identities/5/used_by":
             usage = {"campaigns": [301, 302], "sent_newsletters": None, "draft_newsletters": [77]}
             response_body = bytes(json.dumps(usage), "utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+        # Audit log lookups for the id 404 answer 404, and account audit log reads for
+        # the id 403 answer 403, as the API does for a key without audit log access.
+        if self.path in ("/v1/audit_logs/404", "/v1/account/audit_logs/403"):
+            status = int(self.path[-3:])
+            response_body = bytes(f'{{"errors":[{{"status":"{status}"}}]}}', "utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+        # Audit log lists answer one made-up page, and lookups one made-up entry.
+        if self.path.startswith(("/v1/audit_logs", "/v1/account/audit_logs")):
+            path = self.path.split("?")[0]
+            body = AUDIT_LOG_PAGE if path.endswith("/audit_logs") else AUDIT_LOG
+            response_body = bytes(json.dumps(body), "utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(response_body)))

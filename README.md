@@ -1151,6 +1151,35 @@ for workspace in client.list_workspaces()["workspaces"]:
 
 `list_workspaces()` returns `{"workspaces": [...]}`. Each workspace has its `id`, `name`, `messages_sent` (messages sent via any channel in the current billing period), `billable_messages_sent` (emails sent that count toward billing in the current billing period), `people`, `object_types` and `objects` (the current counts of people profiles, object types and object profiles in the workspace). Customer.io caches these counts, so they can be up to two hours old. It takes no parameters. With the one key `Client`, the same call is on `cio.api_client`.
 
+## Read audit logs
+
+The `APIClient` reads the audit log of the workspace your key belongs to, like changes to automations, segments and imports, and, with an audit log key, the account-wide audit log.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+page = client.list_audit_logs(object_type="Segment", action="created", limit=50)
+while True:
+    for entry in page["data"]:
+        print(entry["id"], entry["object_type"], entry["object_id"], entry["action"])
+    if not page["pagination"]["next_cursor"]:
+        break
+    page = client.list_audit_logs(
+        object_type="Segment",
+        action="created",
+        limit=50,
+        cursor=page["pagination"]["next_cursor"],
+    )
+
+entry = client.get_audit_log(1234)["data"]
+```
+
+`list_audit_logs()` returns a page, newest first: `{"data": [...], "users": [...], "pagination": {"limit": ..., "sort_order": ..., "next_cursor": ...}}`, with `service_accounts` too when a service account is named. Pass `next_cursor` as `cursor` to get the next page; it is `0` on the last page, which can still hold entries. The options are keyword-only and left out of the request when `None`: `limit` (up to 100, default 20), `sort_order` (`"desc"` by default; `"asc"` with `cursor` set to the last `id` you received polls for new entries), `cursor`, `user_id`, `service_account_id`, `ip_addr` (a prefix), `start_time` and `end_time` (RFC 3339, like `"2026-11-01T00:00:00Z"`), `object_type` (like `"Segment"`), `object_id` (needs `object_type`), `action` (`"created"`, `"updated"` or `"deleted"`) and `attribute_name` (both need `object_type` or `object_id`), and `campaign_id` (needs `object_type="CampaignAction"`) and `campaign_type` (`"triggered_broadcast"` or `"exclude_triggered_broadcast"`, needs `object_type="Campaign"`). On large workspaces, filter by `object_type` and page with `cursor` rather than raising `limit`. `get_audit_log(audit_log_id)` returns `{"data": {...}}`, one entry; for an update it includes the fields that changed in `changed_from` and `changed_to`. Results cover the audit log history your plan includes.
+
+`list_account_audit_logs()` and `get_account_audit_log(audit_log_id)` read the account-wide audit log: sign-ins and failed sign-ins, team members, roles, API keys, and single sign-on (SSO) settings. They take the same options, without `campaign_id` and `campaign_type`, and return the same shapes. They need an [audit log key](https://docs.customer.io/accounts/audit-logs/#get-audit-logs-through-the-api), which works only while the team member who created it is an account admin; other App API keys get a 403, raised as `CustomerIOException` with that `status_code`. With the one key `Client`, all four calls are on `cio.api_client`.
+
 ## Send data to the Pipelines API
 
 The `PipelinesClient` sends identify, track, page, screen, group and alias calls to the [Pipelines API](https://docs.customer.io/integrations/api/cdp/), at `cdp.customer.io` (`cdp-eu.customer.io` in the EU). It sends one request per call, with no queue or background flush.
