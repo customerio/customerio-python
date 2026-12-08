@@ -22,7 +22,13 @@ from customerio import (
     SendWhatsAppRequest,
     TriggerBroadcastRequest,
 )
-from tests.server import AUDIT_LOG, AUDIT_LOG_PAGE, WORKSPACES, HTTPSTestCase
+from tests.server import (
+    AUDIT_LOG,
+    AUDIT_LOG_PAGE,
+    LIVE_NOTIFICATION,
+    WORKSPACES,
+    HTTPSTestCase,
+)
 
 ClientVersion = version("customerio")
 
@@ -3314,6 +3320,133 @@ class TestAPIClient(HTTPSTestCase):
             for method in (self.client.get_audit_log, self.client.get_account_audit_log):
                 with self.assertRaises(CustomerIOException):
                     method(audit_log_id)
+        self.assertEqual(requests_seen, [])
+
+    def test_start_live_notification(self):
+        request = {
+            "identifiers": {"id": "user_123"},
+            "notification_type": "io.customer.livenotifications.segments",
+            "attributes": {"header": "Order 1001"},
+            "content_state": {"status": "Packed", "segmentsTotal": 4, "segmentsComplete": 1},
+            "device_id": "made-up-device-token",
+            "platform": "ios",
+            "app_identifier": "com.example.app",
+            "push_payload": {"alert": {"title": "Order 1001", "body": "Packed", "sound": "ping"}},
+            "deep_link": "example://orders/1001",
+            "expiration": 1764568800,
+        }
+        seen = self._expect_post("/v1/live_notifications/start", request)
+        self.assertEqual(
+            self.client.start_live_notification(request),
+            {"instance_id": LIVE_NOTIFICATION["instance_id"]},
+        )
+        self.assertEqual(len(seen), 1)
+
+        for identifiers in (
+            {"email": "person@example.com"},
+            {"phone": "+15555550100"},
+            {"internal": "a1b2c3d4e5f60718"},
+        ):
+            request = {
+                "identifiers": identifiers,
+                "notification_type": "io.customer.livenotifications.segments",
+                "attributes": {"header": "Order 1001"},
+                "content_state": {"status": "Packed"},
+            }
+            self._expect_post("/v1/live_notifications/start", request)
+            self.client.start_live_notification(request)
+
+    def test_start_live_notification_checks_request(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for request in (None, "user_123", [("identifiers", {"id": "x"})]):
+            with self.assertRaisesRegex(CustomerIOException, "^request is required$"):
+                self.client.start_live_notification(request)
+        for identifiers in (None, "user_123", ["id", "x"]):
+            with self.assertRaisesRegex(CustomerIOException, "^identifiers is required$"):
+                self.client.start_live_notification(
+                    {"identifiers": identifiers, "notification_type": "t"}
+                )
+        with self.assertRaisesRegex(CustomerIOException, "^identifiers is required$"):
+            self.client.start_live_notification({"notification_type": "t"})
+        for notification_type in (None, "", 5):
+            with self.assertRaisesRegex(CustomerIOException, "^notification_type is required$"):
+                self.client.start_live_notification(
+                    {"identifiers": {"id": "x"}, "notification_type": notification_type}
+                )
+        with self.assertRaisesRegex(CustomerIOException, "^notification_type is required$"):
+            self.client.start_live_notification({"identifiers": {"id": "x"}})
+        self.assertEqual(requests_seen, [])
+
+    def test_update_live_notification(self):
+        request = {
+            "instance_id": LIVE_NOTIFICATION["instance_id"],
+            "content_state": {"status": "Out for delivery", "segmentsComplete": 3},
+            "attributes": {"header": "Order 1001"},
+            "push_payload": {"alert": {"title": "Order 1001", "body": "On its way"}},
+            "deep_link": "example://orders/1001",
+        }
+        seen = self._expect_post("/v1/live_notifications/update", request)
+        self.assertEqual(
+            self.client.update_live_notification(request),
+            {"instance_id": LIVE_NOTIFICATION["instance_id"]},
+        )
+        self.assertEqual(len(seen), 1)
+
+    def test_end_live_notification(self):
+        request = {"instance_id": LIVE_NOTIFICATION["instance_id"]}
+        seen = self._expect_post("/v1/live_notifications/end", request)
+        self.assertEqual(
+            self.client.end_live_notification(request),
+            {"instance_id": LIVE_NOTIFICATION["instance_id"]},
+        )
+        self.assertEqual(len(seen), 1)
+
+        request = {
+            "instance_id": LIVE_NOTIFICATION["instance_id"],
+            "content_state": {"status": "Delivered"},
+            "attributes": {"header": "Order 1001"},
+            "push_payload": {"alert": {"title": "Order 1001", "body": "Delivered"}},
+            "deep_link": "example://orders/1001",
+        }
+        self._expect_post("/v1/live_notifications/end", request)
+        self.client.end_live_notification(request)
+
+    def test_update_and_end_live_notification_require_instance_id(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for method in (self.client.update_live_notification, self.client.end_live_notification):
+            for request in (None, "01JD8X4Q0000000000000000AB"):
+                with self.assertRaisesRegex(CustomerIOException, "^request is required$"):
+                    method(request)
+            for instance_id in (None, "", 5):
+                with self.assertRaisesRegex(CustomerIOException, "^instance_id is required$"):
+                    method({"instance_id": instance_id, "content_state": {"status": "x"}})
+            with self.assertRaisesRegex(CustomerIOException, "^instance_id is required$"):
+                method({"content_state": {"status": "x"}})
+        self.assertEqual(requests_seen, [])
+
+    def test_get_live_notification(self):
+        seen = self._expect_get(f"/v1/live_notifications/{LIVE_NOTIFICATION['instance_id']}")
+        self.assertEqual(
+            self.client.get_live_notification(LIVE_NOTIFICATION["instance_id"]), LIVE_NOTIFICATION
+        )
+        self.assertEqual(len(seen), 1)
+
+        self._expect_get("/v1/live_notifications/a%2Fb")
+        self.client.get_live_notification("a/b")
+
+    def test_get_live_notification_not_found(self):
+        with self.assertRaises(CustomerIOException) as ctx:
+            self.client.get_live_notification("404")
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_get_live_notification_requires_instance_id(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for instance_id in (None, ""):
+            with self.assertRaisesRegex(CustomerIOException, "^instance_id is required$"):
+                self.client.get_live_notification(instance_id)
         self.assertEqual(requests_seen, [])
 
 

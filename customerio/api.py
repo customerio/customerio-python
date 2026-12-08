@@ -2812,6 +2812,152 @@ class APIClient(ClientBase):
     def _audit_log_url(self, path, audit_log_id):
         return f"{self.url}/v1/{path}/{_path_segment('audit_log_id', audit_log_id)}"
 
+    def start_live_notification(self, request):
+        """Start a live notification for a person and return ``{"instance_id": ...}``.
+
+        A live notification is an iOS Live Activity or an Android live notification.
+        Customer.io mints an ``instance_id`` (a ULID) for the new activity: pass it to
+        :meth:`update_live_notification`, :meth:`end_live_notification` and
+        :meth:`get_live_notification`. On iOS this delivers a push-to-start event through
+        APNs, which requires iOS 17.2 or later, so the person's device needs a
+        push-to-start token for the ``notification_type`` (the iOS SDK registers one);
+        iOS starts also need a ``push_payload.alert`` with a title and body. On Android
+        it delivers an FCM data message, which the SDK renders without your app being
+        open.
+
+        ``request`` is a dict sent as given, like ``{"identifiers": {"id": "user_123"},
+        "notification_type": "io.customer.livenotifications.segments", "attributes":
+        {...}, "content_state": {...}}``:
+
+        * ``identifiers``: the person, required: a dict with exactly one of ``id``,
+          ``email``, ``phone`` or ``internal`` (the person's ``cio_id`` without the
+          ``cio_`` prefix; the API answers 400 for a prefixed value). The person must
+          already exist; anonymous profiles can't be targeted.
+        * ``notification_type``: the reverse-DNS identifier of the activity type, like
+          ``"io.customer.livenotifications.segments"``, required. It must match a type
+          your app registered with the SDK.
+        * ``attributes``: static fields used to create the activity, like an order
+          number; required, at least one. On iOS they can't change after start. The
+          shape depends on the ``notification_type``.
+        * ``content_state``: the initial dynamic content the device renders; required,
+          at least one field. Send the complete state on every call: partial updates
+          aren't supported. Date fields are epoch seconds.
+        * ``device_id``: the device token of the device to start the activity on.
+        * ``platform``: ``"ios"`` or ``"android"``.
+        * ``app_identifier``: the app to start the activity on, a bundle ID on iOS or a
+          package name on Android. It only matters when your workspace has multiple
+          apps; leave it out to target the default app.
+        * ``push_payload``: ``{"alert": {"title": ..., "body": ..., "sound": ...}}``,
+          the alert shown when the activity starts; required for iOS.
+        * ``deep_link``: a link to open when the person taps the activity.
+        * ``expiration``: when the activity expires, a unix timestamp in seconds no
+          more than 6 hours in the future. Leave it out (or send ``0``) to expire the
+          activity 6 hours after it starts.
+
+        The activity is queued, so :meth:`get_live_notification` can answer 404 for a
+        moment after this returns. The API answers 400 for a malformed request, like a
+        missing required field or more or fewer than one identifier, and 404 for a
+        person who doesn't exist, raised as :class:`CustomerIOException` with that
+        ``status_code``. A ``request`` that isn't a dict, ``identifiers`` that aren't a
+        dict, or a missing ``notification_type`` raises :class:`CustomerIOException`
+        before anything is sent.
+        """
+        if not isinstance(request, dict):
+            raise CustomerIOException("request is required")
+        if not isinstance(request.get("identifiers"), dict):
+            raise CustomerIOException("identifiers is required")
+        notification_type = request.get("notification_type")
+        if not isinstance(notification_type, str) or notification_type == "":
+            raise CustomerIOException("notification_type is required")
+        resp = self.send_request("POST", f"{self.url}/v1/live_notifications/start", request)
+        return resp.json()
+
+    def update_live_notification(self, request):
+        """Push a new content state to a running live notification.
+
+        The device re-renders the activity from the state you send. Returns
+        ``{"instance_id": ...}``. ``request`` is a dict sent as given, like
+        ``{"instance_id": ..., "content_state": {...}}``:
+
+        * ``instance_id``: the activity's instance ID, returned by
+          :meth:`start_live_notification`; required.
+        * ``content_state``: the complete new content state; required. Send every
+          field, not just the ones that changed: the platforms don't support partial
+          updates. Date fields are epoch seconds.
+        * ``attributes``: static activity fields, for renderers that need them
+          alongside the content state. On iOS, attributes can't change after start.
+        * ``push_payload``: ``{"alert": {"title": ..., "body": ..., "sound": ...}}``,
+          the alert to accompany the update. It is optional; an alert needs both its
+          ``title`` and ``body``.
+        * ``deep_link``: a link to open when the person taps the activity.
+
+        The API answers 400 when ``instance_id`` isn't a valid ULID or an alert is
+        missing its ``title`` or ``body``, raised as :class:`CustomerIOException` with
+        that ``status_code``. A ``request`` that isn't a dict, or a missing
+        ``instance_id``, raises :class:`CustomerIOException` before anything is sent.
+        """
+        self._check_live_notification_instance(request)
+        resp = self.send_request("POST", f"{self.url}/v1/live_notifications/update", request)
+        return resp.json()
+
+    def end_live_notification(self, request):
+        """End a running live notification, optionally with a final content state.
+
+        On iOS, the system dismisses the activity from the Lock Screen. On Android, the
+        SDK normally renders the final content as a non-ongoing notification; it
+        cancels the notification only when there's no final notification to render.
+        Returns ``{"instance_id": ...}``. ``request`` is a dict sent as given, like
+        ``{"instance_id": ...}``:
+
+        * ``instance_id``: the activity's instance ID, returned by
+          :meth:`start_live_notification`; required.
+        * ``content_state``: the final content state to show before the activity ends.
+          Defaults to the last state you sent.
+        * ``attributes``, ``push_payload`` and ``deep_link``: as for
+          :meth:`update_live_notification`.
+
+        The API answers 400 as for :meth:`update_live_notification`. A ``request``
+        that isn't a dict, or a missing ``instance_id``, raises
+        :class:`CustomerIOException` before anything is sent.
+        """
+        self._check_live_notification_instance(request)
+        resp = self.send_request("POST", f"{self.url}/v1/live_notifications/end", request)
+        return resp.json()
+
+    def get_live_notification(self, instance_id):
+        """Return a live notification's current state and the status of its last delivery.
+
+        ``instance_id`` is the activity's instance ID, returned by
+        :meth:`start_live_notification`. The response has:
+
+        * ``instance_id``, ``notification_type`` and ``platform`` (``"ios"`` or
+          ``"android"``).
+        * ``state``: ``"active"``, ``"ended"``, ``"expired"`` or ``"failed"``, with
+          ``failure_reason`` saying why when it is ``"failed"``.
+        * ``started_at``, ``ended_at`` and ``expires_at``: unix timestamps; the last two
+          can be ``None``.
+        * ``last_delivery``: the most recent delivery, ``{"id": ..., "operation": ...,
+          "status": ..., "source": ..., "created_at": ...}``, or ``None``.
+          ``operation`` is ``"start"``, ``"update"`` or ``"end"``, and ``status`` is
+          ``"queued"``, ``"sent"``, ``"failed"`` or ``"undeliverable"``.
+
+        The API answers 404 when the activity isn't found (a recently started one may
+        not be processed yet) and 400 when ``instance_id`` isn't a valid ULID, raised as
+        :class:`CustomerIOException` with that ``status_code``.
+        """
+        resp = self.send_request(
+            "GET",
+            f"{self.url}/v1/live_notifications/{_path_segment('instance_id', instance_id)}",
+        )
+        return resp.json()
+
+    def _check_live_notification_instance(self, request):
+        if not isinstance(request, dict):
+            raise CustomerIOException("request is required")
+        instance_id = request.get("instance_id")
+        if not isinstance(instance_id, str) or instance_id == "":
+            raise CustomerIOException("instance_id is required")
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
