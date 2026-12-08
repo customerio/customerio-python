@@ -1180,6 +1180,50 @@ entry = client.get_audit_log(1234)["data"]
 
 `list_account_audit_logs()` and `get_account_audit_log(audit_log_id)` read the account-wide audit log: sign-ins and failed sign-ins, team members, roles, API keys, and single sign-on (SSO) settings. They take the same options, without `campaign_id` and `campaign_type`, and return the same shapes. They need an [audit log key](https://docs.customer.io/accounts/audit-logs/#get-audit-logs-through-the-api), which works only while the team member who created it is an account admin; other App API keys get a 403, raised as `CustomerIOException` with that `status_code`. With the one key `Client`, all four calls are on `cio.api_client`.
 
+## Live notifications
+
+The `APIClient` starts, updates and ends iOS Live Activities and Android live notifications, and checks their status. `start_live_notification` returns the `instance_id` the other calls take. Send the complete `content_state` on every call: partial updates aren't supported.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+instance_id = client.start_live_notification(
+    {
+        "identifiers": {"id": "user_123"},
+        "notification_type": "io.customer.livenotifications.segments",
+        "attributes": {"header": "Order 1001"},
+        "content_state": {"status": "Packed", "segmentsTotal": 4, "segmentsComplete": 1},
+        "platform": "ios",
+        "push_payload": {"alert": {"title": "Order 1001", "body": "Your order is packed"}},
+    }
+)["instance_id"]
+
+client.update_live_notification(
+    {
+        "instance_id": instance_id,
+        "content_state": {"status": "Out for delivery", "segmentsTotal": 4, "segmentsComplete": 3},
+    }
+)
+
+client.end_live_notification(
+    {
+        "instance_id": instance_id,
+        "content_state": {"status": "Delivered", "segmentsTotal": 4, "segmentsComplete": 4},
+    }
+)
+
+print(client.get_live_notification(instance_id)["state"])
+```
+
+* `start_live_notification(request)` starts an activity for a person who already exists and returns `{"instance_id": ...}`. `request` is a dict sent as given: `identifiers` (exactly one of `id`, `email`, `phone` or `internal`, the `cio_id` without the `cio_` prefix), `notification_type` (the reverse-DNS activity type your app registered with the SDK), `attributes` (static fields, at least one) and `content_state` (the initial dynamic content, at least one field) are required; `device_id`, `platform` (`"ios"` or `"android"`), `app_identifier` (a bundle ID or package name, when your workspace has multiple apps), `push_payload` (`{"alert": {"title": ..., "body": ..., "sound": ...}}`, required for iOS), `deep_link` and `expiration` (a unix timestamp at most 6 hours from now; the default is 6 hours after the start) are optional. On iOS this is a push-to-start, which requires iOS 17.2 or later; on Android the SDK renders an FCM data message.
+* `update_live_notification(request)` pushes a new `content_state` to a running activity; `instance_id` and `content_state` are required, and `attributes`, `push_payload` and `deep_link` are optional; an alert in `push_payload` needs both its `title` and `body`.
+* `end_live_notification(request)` ends a running activity; `instance_id` is required, and a final `content_state` (the default is the last one you sent), `attributes`, `push_payload` and `deep_link` are optional.
+* `get_live_notification(instance_id)` returns the activity's `state` (`"active"`, `"ended"`, `"expired"` or `"failed"`, with `failure_reason`), its `notification_type` and `platform`, its `started_at`, `ended_at` and `expires_at` timestamps, and its `last_delivery` (`{"id": ..., "operation": ..., "status": ..., "source": ..., "created_at": ...}` or `None`). A recently started activity can answer 404 until it's processed.
+
+The API answers 400 for a malformed request, like a missing required field, a `cio_`-prefixed `internal` identifier or an `instance_id` that isn't a valid ULID, and 404 for a person who doesn't exist, raised as `CustomerIOException` with that `status_code`. A `request` that isn't a dict, `identifiers` that aren't a dict, a missing `notification_type` on a start, or a missing `instance_id` raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
+
 ## Send data to the Pipelines API
 
 The `PipelinesClient` sends identify, track, page, screen, group and alias calls to the [Pipelines API](https://docs.customer.io/integrations/api/cdp/), at `cdp.customer.io` (`cdp-eu.customer.io` in the EU). It sends one request per call, with no queue or background flush.

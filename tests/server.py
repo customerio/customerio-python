@@ -78,6 +78,24 @@ AUDIT_LOG_PAGE = {
     "pagination": {"limit": 20, "sort_order": "desc", "next_cursor": 0},
 }
 
+LIVE_NOTIFICATION = {
+    "instance_id": "01JD8X4Q0000000000000000AB",
+    "notification_type": "io.customer.livenotifications.segments",
+    "platform": "android",
+    "state": "active",
+    "failure_reason": None,
+    "started_at": 1764547200,
+    "ended_at": None,
+    "expires_at": 1764568800,
+    "last_delivery": {
+        "id": "made-up-delivery",
+        "operation": "start",
+        "status": "sent",
+        "source": "api",
+        "created_at": 1764547200,
+    },
+}
+
 
 class Handler(BaseHTTPRequestHandler):
     """Handler definition for the testing server instance.
@@ -221,6 +239,17 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(response_body)
             return
+        # Live notification lookups answer one made-up status; the id 404 answers 404.
+        if self.path.startswith("/v1/live_notifications/"):
+            status = 404 if self.path == "/v1/live_notifications/404" else 200
+            body = {"errors": [{"status": "404"}]} if status == 404 else LIVE_NOTIFICATION
+            response_body = bytes(json.dumps(body), "utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
         # The workspace list answers two made-up workspaces with their counts.
         if self.path == "/v1/workspaces":
             response_body = bytes(json.dumps(WORKSPACES), "utf-8")
@@ -275,6 +304,19 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/v1/collections/") and self.path.endswith("/sync/poll"):
             response_body = bytes("{}", "utf-8")
             self.send_response(202)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+
+        # Live notification starts answer a made-up instance id; updates and ends echo
+        # the request's instance id.
+        if self.path.startswith("/v1/live_notifications/"):
+            body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
+            instance_id = body.get("instance_id", LIVE_NOTIFICATION["instance_id"])
+            response_body = bytes(json.dumps({"instance_id": instance_id}), "utf-8")
+            self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(response_body)))
             self.end_headers()
