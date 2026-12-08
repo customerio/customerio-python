@@ -67,6 +67,22 @@ def _json_lines(content):
     return rows
 
 
+_ASSET_CONTENT_TYPES = {
+    "bmp": "image/bmp",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+    "gif": "image/gif",
+    "pdf": "application/pdf",
+}
+
+
+def _asset_content_type(filename):
+    """Return the accepted asset MIME type for ``filename``'s extension, or ``None``."""
+    _, dot, extension = filename.rpartition(".")
+    return _ASSET_CONTENT_TYPES.get(extension.lower()) if dot else None
+
+
 COMMON_MESSAGE_FIELD_MAP = {
     "transactional_message_id": "transactional_message_id",
     "identifiers": "identifiers",
@@ -2179,6 +2195,171 @@ class APIClient(ClientBase):
 
     def _collection_url(self, collection_id):
         return f"{self.url}/v1/collections/{_path_segment('collection_id', collection_id)}"
+
+    def list_assets(
+        self, *, parent_folder_id=None, direct_descendants_only=None, page=None, limit=None
+    ):
+        """Return a page of the workspace's file assets (``{"assets": [...], "meta": {...}}``).
+
+        Assets are the images and PDFs in the workspace's asset library. Each asset
+        has its numeric ``id``, ``name``, ``parent_folder_id`` (``None`` at the root),
+        ``path`` (the URL the file is served from), ``size`` in bytes and
+        ``created`` and ``updated`` Unix timestamps. ``meta`` has the ``pagination``
+        (``page``, ``limit``, ``total``) and the ``filters`` applied.
+
+        The options are keyword-only, left out of the request when ``None``:
+
+        * ``parent_folder_id``: only the assets in this folder and its subfolders;
+          ``0`` or ``None`` lists every asset.
+        * ``direct_descendants_only``: ``True`` lists only the assets directly in
+          the folder (at the root when there's no ``parent_folder_id``).
+        * ``page``: the page to read, from 1 (the default).
+        * ``limit``: assets per page, 1 to 10000; the default is 1000.
+        """
+        query = _query_string(
+            {
+                "parent_folder_id": parent_folder_id,
+                "direct_descendants_only": direct_descendants_only,
+                "page": page,
+                "limit": limit,
+            }
+        )
+        resp = self.send_request("GET", f"{self.url}/v1/assets{query}")
+        return resp.json()
+
+    def get_asset(self, asset_id):
+        """Return the file asset with the given numeric id (``{"asset": {...}}``).
+
+        The API answers 404 when the id is a folder's.
+        """
+        resp = self.send_request("GET", self._asset_url(asset_id))
+        return resp.json()
+
+    def create_asset(self, data, filename, *, content_type=None, name=None, parent_folder_id=None):
+        """Upload a file to the asset library and return it (``{"asset": {...}}``).
+
+        The file is sent as ``multipart/form-data``. The API accepts images
+        (``image/bmp``, ``image/jpeg``, ``image/jpg``, ``image/png``, ``image/gif``)
+        and ``application/pdf``, up to 2 MB, and images up to 4096px on a side.
+
+        * ``data``: the file's contents, as ``bytes`` or a file opened in binary
+          mode; required.
+        * ``filename``: the file's name, like ``"banner.png"``; required. It is the
+          asset's ``name`` unless ``name`` is set.
+        * ``content_type``: the file's MIME type. When ``None``, it comes from the
+          extension of ``filename`` for the accepted types (``.bmp``, ``.jpg``,
+          ``.jpeg``, ``.png``, ``.gif``, ``.pdf``); for any other extension the
+          part is sent without a type.
+        * ``name``: the asset's name, when it should differ from ``filename``.
+        * ``parent_folder_id``: the folder to put the asset in; ``None`` or ``0``
+          puts it at the root.
+
+        The API answers 409 when the folder already has an asset with that name. A
+        ``data`` of ``None`` or a missing ``filename`` raises
+        :class:`CustomerIOException` before anything is sent.
+        """
+        if data is None:
+            raise CustomerIOException("data is required")
+        if not isinstance(filename, str) or filename == "":
+            raise CustomerIOException("filename is required")
+        content_type = content_type or _asset_content_type(filename)
+        file_part = (filename, data, content_type) if content_type else (filename, data)
+        fields = {}
+        if name is not None:
+            fields["name"] = name
+        if parent_folder_id is not None:
+            fields["parent_folder_id"] = str(parent_folder_id)
+        resp = self._send_multipart(
+            "POST", self.url + "/v1/assets/files", fields, {"file": file_part}
+        )
+        return resp.json()
+
+    def update_asset(self, asset_id, updates):
+        """Rename a file asset or move it to another folder.
+
+        ``updates`` is a dict sent as given, with ``name``, ``parent_folder_id`` or
+        both; at least one is required. A ``parent_folder_id`` of ``None`` moves the
+        asset to the root. The file itself can't be changed.
+        Returns ``None``: the API answers 204 No Content.
+        """
+        if not isinstance(updates, dict):
+            raise CustomerIOException("updates must be a dict")
+        self.send_request("PUT", self._asset_url(asset_id), updates)
+
+    def delete_asset(self, asset_id):
+        """Delete a file asset by its numeric id.
+
+        An asset that is in use can't be deleted. Returns ``None``: the API answers
+        204 No Content.
+        """
+        self.send_request("DELETE", self._asset_url(asset_id))
+
+    def list_asset_folders(
+        self, *, parent_folder_id=None, direct_descendants_only=None, page=None, limit=None
+    ):
+        """Return a page of the asset library's folders (``{"folders": [...], "meta": {...}}``).
+
+        Each folder has its numeric ``id``, ``name``, ``parent_folder_id``
+        (``None`` at the root) and ``created`` and ``updated`` Unix timestamps.
+        Takes the keyword-only options :meth:`list_assets` takes, applied to folders.
+        """
+        query = _query_string(
+            {
+                "parent_folder_id": parent_folder_id,
+                "direct_descendants_only": direct_descendants_only,
+                "page": page,
+                "limit": limit,
+            }
+        )
+        resp = self.send_request("GET", f"{self.url}/v1/assets/folders{query}")
+        return resp.json()
+
+    def get_asset_folder(self, folder_id):
+        """Return the asset folder with the given numeric id (``{"folder": {...}}``)."""
+        resp = self.send_request("GET", self._asset_folder_url(folder_id))
+        return resp.json()
+
+    def create_asset_folder(self, folder):
+        """Create an asset folder and return it (``{"folder": {...}}``).
+
+        ``folder`` is a dict sent as given: ``name``, a non-empty string, required,
+        and ``parent_folder_id``, the folder to create it in (``None`` or ``0`` for
+        the root). Folder names are unique within a parent folder; the API answers
+        409 for a name that's taken.
+        """
+        if not isinstance(folder, dict):
+            raise CustomerIOException("folder must be a dict")
+        name = folder.get("name")
+        if not isinstance(name, str) or name == "":
+            raise CustomerIOException("name is required")
+        resp = self.send_request("POST", self.url + "/v1/assets/folders", folder)
+        return resp.json()
+
+    def update_asset_folder(self, folder_id, updates):
+        """Rename an asset folder or move it into another folder.
+
+        ``updates`` is a dict sent as given, with ``name``, ``parent_folder_id`` or
+        both; at least one is required. A ``parent_folder_id`` of ``None`` moves the
+        folder to the root; it can't be the folder itself or one
+        of its subfolders. Returns ``None``: the API answers 204 No Content.
+        """
+        if not isinstance(updates, dict):
+            raise CustomerIOException("updates must be a dict")
+        self.send_request("PUT", self._asset_folder_url(folder_id), updates)
+
+    def delete_asset_folder(self, folder_id):
+        """Delete an empty asset folder by its numeric id.
+
+        A folder that still holds files or folders can't be deleted. Returns
+        ``None``.
+        """
+        self.send_request("DELETE", self._asset_folder_url(folder_id))
+
+    def _asset_url(self, asset_id):
+        return f"{self.url}/v1/assets/files/{_path_segment('asset_id', asset_id)}"
+
+    def _asset_folder_url(self, folder_id):
+        return f"{self.url}/v1/assets/folders/{_path_segment('folder_id', folder_id)}"
 
     def _build_session(self):
         session = super()._build_session()

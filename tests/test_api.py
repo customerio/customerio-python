@@ -1,7 +1,10 @@
 import base64
+import io
 import json
 import unittest
 from datetime import datetime, timezone
+from email.parser import BytesParser
+from email.policy import HTTP
 from functools import partial
 from importlib.metadata import version
 
@@ -2709,6 +2712,238 @@ class TestAPIClient(HTTPSTestCase):
         for optouts in (None, [], entry):
             with self.assertRaises(CustomerIOException):
                 self.client.update_customer_optouts(5, optouts)
+        self.assertEqual(requests_seen, [])
+
+    def _multipart_parts(self, request):
+        """Parses a multipart/form-data request body into {field name: part}."""
+        content_type = request.headers["Content-Type"]
+        self.assertTrue(content_type.startswith("multipart/form-data; boundary="), content_type)
+        message = BytesParser(policy=HTTP).parsebytes(
+            b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + request.body
+        )
+        return {
+            part.get_param("name", header="content-disposition"): part
+            for part in message.iter_parts()
+        }
+
+    def _expect_upload(self):
+        """Checks the next requests are POSTs to /v1/assets/files; returns them."""
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "POST")
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            self.assertTrue(request.url.endswith("/v1/assets/files"), request.url)
+
+        self.client.http.hooks = dict(response=check_request)
+        return requests_seen
+
+    def test_list_assets(self):
+        seen = self._expect_get("/v1/assets")
+        self.assertEqual(self.client.list_assets(), {})
+
+        self._expect_get(
+            "/v1/assets?parent_folder_id=12&direct_descendants_only=true&page=2&limit=50"
+        )
+        self.client.list_assets(parent_folder_id=12, direct_descendants_only=True, page=2, limit=50)
+
+        self._expect_get("/v1/assets?parent_folder_id=0&direct_descendants_only=false")
+        self.client.list_assets(parent_folder_id=0, direct_descendants_only=False)
+        self.assertEqual(len(seen), 1)
+
+    def test_get_asset(self):
+        seen = self._expect_get("/v1/assets/files/7")
+        self.assertEqual(self.client.get_asset(7), {})
+        self.client.get_asset("7")
+        self.assertEqual(len(seen), 2)
+
+        self._expect_get("/v1/assets/files/a%2Fb")
+        self.client.get_asset("a/b")
+
+    def test_create_asset(self):
+        seen = self._expect_upload()
+        png = b"\x89PNG\r\n\x1a\n-not-really-a-png"
+        self.assertEqual(self.client.create_asset(png, "banner.png"), {})
+        self.assertEqual(len(seen), 1)
+
+        parts = self._multipart_parts(seen[0])
+        self.assertEqual(list(parts), ["file"])
+        self.assertEqual(parts["file"].get_filename(), "banner.png")
+        self.assertEqual(parts["file"]["Content-Type"], "image/png")
+        self.assertEqual(parts["file"].get_payload(decode=True), png)
+
+    def test_create_asset_with_options(self):
+        seen = self._expect_upload()
+        self.client.create_asset(
+            io.BytesIO(b"%PDF-1.4"),
+            "terms.v2.PDF",
+            name="Terms",
+            parent_folder_id=12,
+        )
+        parts = self._multipart_parts(seen[0])
+        self.assertEqual(sorted(parts), ["file", "name", "parent_folder_id"])
+        self.assertEqual(parts["file"].get_filename(), "terms.v2.PDF")
+        self.assertEqual(parts["file"]["Content-Type"], "application/pdf")
+        self.assertEqual(parts["file"].get_payload(decode=True), b"%PDF-1.4")
+        self.assertEqual(parts["name"].get_payload(decode=True), b"Terms")
+        self.assertEqual(parts["parent_folder_id"].get_payload(decode=True), b"12")
+
+        self.client.create_asset(
+            b"GIF89a", "logo.jpg", content_type="image/gif", parent_folder_id=0
+        )
+        parts = self._multipart_parts(seen[1])
+        self.assertEqual(parts["file"]["Content-Type"], "image/gif")
+        self.assertEqual(parts["parent_folder_id"].get_payload(decode=True), b"0")
+        self.assertNotIn("name", parts)
+
+    def test_create_asset_without_known_extension(self):
+        seen = self._expect_upload()
+        for filename in ("notes.txt", "banner", "archive."):
+            self.client.create_asset(b"data", filename)
+        self.assertEqual(len(seen), 3)
+        for request in seen:
+            self.assertIsNone(self._multipart_parts(request)["file"]["Content-Type"])
+
+    def test_create_asset_requires_data_and_filename(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        with self.assertRaisesRegex(CustomerIOException, "^data is required$"):
+            self.client.create_asset(None, "banner.png")
+        for filename in (None, "", 5):
+            with self.assertRaisesRegex(CustomerIOException, "^filename is required$"):
+                self.client.create_asset(b"data", filename)
+        self.assertEqual(requests_seen, [])
+
+    def _expect_update(self, url_suffix, body):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "PUT",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": url_suffix,
+                    "body": body,
+                },
+            )
+            self.assertEqual(resp.status_code, 204)
+
+        self.client.http.hooks = dict(response=check_request)
+        return requests_seen
+
+    def _expect_delete(self, url_suffix):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "DELETE")
+            self.assertIsNone(request.body)
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            self.assertTrue(request.url.endswith(url_suffix), request.url)
+            self.assertEqual(resp.status_code, 204)
+
+        self.client.http.hooks = dict(response=check_request)
+        return requests_seen
+
+    def test_update_asset(self):
+        seen = self._expect_update("/v1/assets/files/7", {"name": "hero.png"})
+        self.assertIsNone(self.client.update_asset(7, {"name": "hero.png"}))
+
+        self._expect_update("/v1/assets/files/7", {"parent_folder_id": None})
+        self.assertIsNone(self.client.update_asset("7", {"parent_folder_id": None}))
+        self.assertEqual(len(seen), 1)
+
+    def test_delete_asset(self):
+        seen = self._expect_delete("/v1/assets/files/7")
+        self.assertIsNone(self.client.delete_asset(7))
+        self.assertEqual(len(seen), 1)
+
+    def test_list_asset_folders(self):
+        seen = self._expect_get("/v1/assets/folders")
+        self.assertEqual(self.client.list_asset_folders(), {})
+
+        self._expect_get(
+            "/v1/assets/folders?parent_folder_id=12&direct_descendants_only=true&page=3&limit=10"
+        )
+        self.client.list_asset_folders(
+            parent_folder_id=12, direct_descendants_only=True, page=3, limit=10
+        )
+        self.assertEqual(len(seen), 1)
+
+    def test_get_asset_folder(self):
+        seen = self._expect_get("/v1/assets/folders/12")
+        self.assertEqual(self.client.get_asset_folder(12), {})
+        self.assertEqual(len(seen), 1)
+
+    def test_create_asset_folder(self):
+        requests_seen = []
+        folder = {"name": "Banners", "parent_folder_id": 12}
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": "Bearer app_api_key",
+                    "content_type": "application/json",
+                    "url_suffix": "/v1/assets/folders",
+                    "body": folder,
+                },
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertEqual(self.client.create_asset_folder(folder), {})
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_update_asset_folder(self):
+        seen = self._expect_update("/v1/assets/folders/12", {"name": "Hero", "parent_folder_id": 3})
+        self.assertIsNone(
+            self.client.update_asset_folder(12, {"name": "Hero", "parent_folder_id": 3})
+        )
+        self.assertEqual(len(seen), 1)
+
+    def test_delete_asset_folder(self):
+        seen = self._expect_delete("/v1/assets/folders/12")
+        self.assertIsNone(self.client.delete_asset_folder(12))
+        self.assertEqual(len(seen), 1)
+
+    def test_asset_writes_check_bodies(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for bad in (None, "name", ["name"]):
+            with self.assertRaisesRegex(CustomerIOException, "^folder must be a dict$"):
+                self.client.create_asset_folder(bad)
+            with self.assertRaisesRegex(CustomerIOException, "^updates must be a dict$"):
+                self.client.update_asset(7, bad)
+            with self.assertRaisesRegex(CustomerIOException, "^updates must be a dict$"):
+                self.client.update_asset_folder(12, bad)
+        for folder in ({}, {"name": ""}, {"name": None}, {"parent_folder_id": 3}):
+            with self.assertRaisesRegex(CustomerIOException, "^name is required$"):
+                self.client.create_asset_folder(folder)
+        self.assertEqual(requests_seen, [])
+
+    def test_asset_methods_require_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        c = self.client
+        for missing in (None, ""):
+            for method, args, name in (
+                (c.get_asset, (), "asset_id"),
+                (c.update_asset, ({"name": "x"},), "asset_id"),
+                (c.delete_asset, (), "asset_id"),
+                (c.get_asset_folder, (), "folder_id"),
+                (c.update_asset_folder, ({"name": "x"},), "folder_id"),
+                (c.delete_asset_folder, (), "folder_id"),
+            ):
+                with self.assertRaisesRegex(CustomerIOException, f"^{name} is required$"):
+                    method(missing, *args)
         self.assertEqual(requests_seen, [])
 
 
