@@ -2469,6 +2469,15 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", url)
         return resp.json()
 
+    def list_ip_addresses(self):
+        """Return the IP addresses Customer.io sends from (``{"ip_addresses": [...]}``), for allowlisting.
+
+        Each item is an IP address as a plain string, such as ``"35.188.196.183"``.
+        The call takes no parameters.
+        """
+        resp = self.send_request("GET", f"{self.url}/v1/info/ip_addresses")
+        return resp.json()
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"

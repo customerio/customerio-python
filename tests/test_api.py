@@ -3036,6 +3036,12 @@ class TestAPIClient(HTTPSTestCase):
                 self.client.get_subscription_center_token(missing)
         self.assertEqual(requests_seen, [])
 
+    def test_list_ip_addresses(self):
+        seen = self._expect_get("/v1/info/ip_addresses")
+        self.assertEqual(self.client.list_ip_addresses(), {})
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn("?", seen[0].url)
+
 
 if __name__ == "__main__":
     unittest.main()
