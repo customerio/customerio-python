@@ -22,7 +22,7 @@ from customerio import (
     SendWhatsAppRequest,
     TriggerBroadcastRequest,
 )
-from tests.server import HTTPSTestCase
+from tests.server import WORKSPACES, HTTPSTestCase
 
 ClientVersion = version("customerio")
 
@@ -3201,6 +3201,12 @@ class TestAPIClient(HTTPSTestCase):
                 ):
                     method(items)
         self.assertEqual(requests_seen, [])
+
+    def test_list_workspaces(self):
+        seen = self._expect_get("/v1/workspaces")
+        self.assertEqual(self.client.list_workspaces(), WORKSPACES)
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn("?", seen[0].url)
 
 
 if __name__ == "__main__":

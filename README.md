@@ -1136,6 +1136,21 @@ client.batch_update_events([{"name": "purchase_completed", "description": "A pai
 
 Each call takes 1 to 100 items, adds the names the data index doesn't have yet and updates the ones it has, and returns `None` (the API answers 204 No Content). A new attribute or event shows in the Data Index once a person has the attribute or performs the event. The API answers 422 for more than 100 items, an item without a `name`, a `description` over 255 characters or a refused `privacy_level`, raised as `CustomerIOException` with that `status_code`. A list that is empty or holds something other than dicts raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
 
+## List the workspaces in your account
+
+The `APIClient` lists the workspaces in your account, not only the one your API key belongs to, with each workspace's counts.
+
+```python
+from customerio import APIClient, Regions
+
+client = APIClient("your API key", region=Regions.US)
+
+for workspace in client.list_workspaces()["workspaces"]:
+    print(workspace["name"], workspace["messages_sent"])
+```
+
+`list_workspaces()` returns `{"workspaces": [...]}`. Each workspace has its `id`, `name`, `messages_sent` (messages sent via any channel in the current billing period), `billable_messages_sent` (emails sent that count toward billing in the current billing period), `people`, `object_types` and `objects` (the current counts of people profiles, object types and object profiles in the workspace). Customer.io caches these counts, so they can be up to two hours old. It takes no parameters. With the one key `Client`, the same call is on `cio.api_client`.
+
 ## Send data to the Pipelines API
 
 The `PipelinesClient` sends identify, track, page, screen, group and alias calls to the [Pipelines API](https://docs.customer.io/integrations/api/cdp/), at `cdp.customer.io` (`cdp-eu.customer.io` in the EU). It sends one request per call, with no queue or background flush.

@@ -31,6 +31,29 @@ COLLECTION_CONTENT = {
     "/v1/collections/6/content": '{"sku":"A-1","note":"caf\u00e9"}',
 }
 
+WORKSPACES = {
+    "workspaces": [
+        {
+            "id": 101,
+            "name": "Workspace 1",
+            "messages_sent": 250,
+            "billable_messages_sent": 120,
+            "people": 40,
+            "object_types": 2,
+            "objects": 9,
+        },
+        {
+            "id": 102,
+            "name": "Workspace 2",
+            "messages_sent": 0,
+            "billable_messages_sent": 0,
+            "people": 0,
+            "object_types": 0,
+            "objects": 0,
+        },
+    ]
+}
+
 
 class Handler(BaseHTTPRequestHandler):
     """Handler definition for the testing server instance.
@@ -146,6 +169,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/v1/sender_identities/5/used_by":
             usage = {"campaigns": [301, 302], "sent_newsletters": None, "draft_newsletters": [77]}
             response_body = bytes(json.dumps(usage), "utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+        # The workspace list answers two made-up workspaces with their counts.
+        if self.path == "/v1/workspaces":
+            response_body = bytes(json.dumps(WORKSPACES), "utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(response_body)))

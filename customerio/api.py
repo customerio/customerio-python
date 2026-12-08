@@ -2630,6 +2630,26 @@ class APIClient(ClientBase):
             raise CustomerIOException(f"{kind} must be a non-empty list of dicts")
         self.send_request("POST", f"{self.url}/v1/data_index/{kind}", {kind: items})
 
+    def list_workspaces(self):
+        """Return the workspaces in your account (``{"workspaces": [...]}``).
+
+        The list holds every workspace in the account, not only the one the API key
+        belongs to. Each workspace has its ``id`` and ``name``, and its counts:
+
+        * ``messages_sent``: messages sent via any channel in the current billing
+          period.
+        * ``billable_messages_sent``: emails sent that count toward billing in the
+          current billing period.
+        * ``people``: the current count of people profiles in the workspace.
+        * ``object_types``: the current count of object types in the workspace.
+        * ``objects``: the current count of object profiles in the workspace.
+
+        Customer.io caches these counts, so they can be up to two hours old. The
+        call takes no parameters.
+        """
+        resp = self.send_request("GET", f"{self.url}/v1/workspaces")
+        return resp.json()
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
