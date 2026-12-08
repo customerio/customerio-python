@@ -2946,6 +2946,62 @@ class TestAPIClient(HTTPSTestCase):
                     method(missing, *args)
         self.assertEqual(requests_seen, [])
 
+    def test_list_sender_identities(self):
+        seen = self._expect_get("/v1/sender_identities")
+        self.assertEqual(self.client.list_sender_identities(), {})
+
+        self._expect_get("/v1/sender_identities?start=MTI%3D&limit=50&sort=desc&hidden=true")
+        self.client.list_sender_identities(start="MTI=", limit=50, sort="desc", hidden=True)
+
+        self._expect_get("/v1/sender_identities?hidden=false")
+        self.client.list_sender_identities(hidden=False)
+
+        self._expect_get("/v1/sender_identities?limit=1&sort=asc")
+        self.client.list_sender_identities(limit=1, sort="asc")
+        self.assertEqual(len(seen), 1)
+
+    def test_get_sender_identity(self):
+        seen = self._expect_get("/v1/sender_identities/7")
+        self.assertEqual(self.client.get_sender_identity(7), {})
+        self.client.get_sender_identity("7")
+        self.assertEqual(len(seen), 2)
+
+        self._expect_get("/v1/sender_identities/a%2Fb")
+        self.client.get_sender_identity("a/b")
+
+    def test_get_sender_identity_used_by(self):
+        seen = self._expect_get("/v1/sender_identities/7/used_by")
+        self.assertEqual(self.client.get_sender_identity_used_by(7), {})
+        self.assertEqual(len(seen), 1)
+
+        self._expect_get("/v1/sender_identities/5/used_by")
+        self.assertEqual(
+            self.client.get_sender_identity_used_by("5"),
+            {"campaigns": [301, 302], "sent_newsletters": None, "draft_newsletters": [77]},
+        )
+
+    def test_sender_identity_not_found(self):
+        c = self.client
+        for call in (
+            lambda: c.get_sender_identity(404),
+            lambda: c.get_sender_identity_used_by(404),
+        ):
+            with self.assertRaises(CustomerIOException) as ctx:
+                call()
+            self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_sender_identity_methods_require_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for missing in (None, ""):
+            for method in (
+                self.client.get_sender_identity,
+                self.client.get_sender_identity_used_by,
+            ):
+                with self.assertRaisesRegex(CustomerIOException, "^sender_id is required$"):
+                    method(missing)
+        self.assertEqual(requests_seen, [])
+
 
 if __name__ == "__main__":
     unittest.main()
