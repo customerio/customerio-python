@@ -22,7 +22,7 @@ from customerio import (
     SendWhatsAppRequest,
     TriggerBroadcastRequest,
 )
-from tests.server import WORKSPACES, HTTPSTestCase
+from tests.server import AUDIT_LOG, AUDIT_LOG_PAGE, WORKSPACES, HTTPSTestCase
 
 ClientVersion = version("customerio")
 
@@ -3207,6 +3207,114 @@ class TestAPIClient(HTTPSTestCase):
         self.assertEqual(self.client.list_workspaces(), WORKSPACES)
         self.assertEqual(len(seen), 1)
         self.assertNotIn("?", seen[0].url)
+
+    def test_list_audit_logs(self):
+        seen = self._expect_get("/v1/audit_logs")
+        self.assertEqual(self.client.list_audit_logs(), AUDIT_LOG_PAGE)
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn("?", seen[0].url)
+
+        self._expect_get(
+            "/v1/audit_logs?limit=50&sort_order=asc&cursor=9000&user_id=7"
+            "&service_account_id=3&ip_addr=192.0.2.&start_time=2026-11-01T00%3A00%3A00Z"
+            "&end_time=2026-11-02T00%3A00%3A00Z&object_type=Segment&object_id=12"
+            "&action=updated&attribute_name=name"
+        )
+        self.client.list_audit_logs(
+            limit=50,
+            sort_order="asc",
+            cursor=9000,
+            user_id=7,
+            service_account_id=3,
+            ip_addr="192.0.2.",
+            start_time="2026-11-01T00:00:00Z",
+            end_time="2026-11-02T00:00:00Z",
+            object_type="Segment",
+            object_id="12",
+            action="updated",
+            attribute_name="name",
+        )
+
+        self._expect_get("/v1/audit_logs?object_type=CampaignAction&campaign_id=5")
+        self.client.list_audit_logs(object_type="CampaignAction", campaign_id=5)
+
+        self._expect_get("/v1/audit_logs?object_type=Campaign&campaign_type=triggered_broadcast")
+        self.client.list_audit_logs(object_type="Campaign", campaign_type="triggered_broadcast")
+
+    def test_get_audit_log(self):
+        seen = self._expect_get("/v1/audit_logs/9001")
+        self.assertEqual(self.client.get_audit_log(9001), AUDIT_LOG)
+        self.assertEqual(len(seen), 1)
+
+        self._expect_get("/v1/audit_logs/a%2Fb")
+        self.client.get_audit_log("a/b")
+
+    def test_get_audit_log_not_found(self):
+        with self.assertRaises(CustomerIOException) as ctx:
+            self.client.get_audit_log(404)
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_list_account_audit_logs(self):
+        seen = self._expect_get("/v1/account/audit_logs")
+        self.assertEqual(self.client.list_account_audit_logs(), AUDIT_LOG_PAGE)
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn("?", seen[0].url)
+
+        self._expect_get(
+            "/v1/account/audit_logs?limit=100&sort_order=desc&cursor=9001&user_id=7"
+            "&service_account_id=3&ip_addr=198.51.100.1&start_time=2026-11-01T00%3A00%3A00Z"
+            "&end_time=2026-11-02T00%3A00%3A00Z&object_type=User&object_id=7"
+            "&action=created&attribute_name=email"
+        )
+        self.client.list_account_audit_logs(
+            limit=100,
+            sort_order="desc",
+            cursor=9001,
+            user_id=7,
+            service_account_id=3,
+            ip_addr="198.51.100.1",
+            start_time="2026-11-01T00:00:00Z",
+            end_time="2026-11-02T00:00:00Z",
+            object_type="User",
+            object_id="7",
+            action="created",
+            attribute_name="email",
+        )
+
+    def test_list_account_audit_logs_has_no_campaign_filters(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for option in ("campaign_id", "campaign_type"):
+            with self.assertRaises(TypeError):
+                self.client.list_account_audit_logs(**{option: 5})
+        self.assertEqual(requests_seen, [])
+
+    def test_get_account_audit_log(self):
+        seen = self._expect_get("/v1/account/audit_logs/9001")
+        self.assertEqual(self.client.get_account_audit_log("9001"), AUDIT_LOG)
+        self.assertEqual(len(seen), 1)
+
+    def test_account_audit_logs_without_access(self):
+        with self.assertRaises(CustomerIOException) as ctx:
+            self.client.get_account_audit_log(403)
+        self.assertEqual(ctx.exception.status_code, 403)
+
+    def test_audit_log_lists_take_keywords_only(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for method in (self.client.list_audit_logs, self.client.list_account_audit_logs):
+            with self.assertRaises(TypeError):
+                method(20)
+        self.assertEqual(requests_seen, [])
+
+    def test_audit_log_lookups_require_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for audit_log_id in (None, ""):
+            for method in (self.client.get_audit_log, self.client.get_account_audit_log):
+                with self.assertRaises(CustomerIOException):
+                    method(audit_log_id)
+        self.assertEqual(requests_seen, [])
 
 
 if __name__ == "__main__":

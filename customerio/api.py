@@ -2650,6 +2650,168 @@ class APIClient(ClientBase):
         resp = self.send_request("GET", f"{self.url}/v1/workspaces")
         return resp.json()
 
+    def list_audit_logs(
+        self,
+        *,
+        limit=None,
+        sort_order=None,
+        cursor=None,
+        user_id=None,
+        service_account_id=None,
+        ip_addr=None,
+        start_time=None,
+        end_time=None,
+        object_type=None,
+        object_id=None,
+        action=None,
+        attribute_name=None,
+        campaign_id=None,
+        campaign_type=None,
+    ):
+        """Return a page of the audit log of the workspace your key belongs to, newest first.
+
+        The audit log holds the activity in the workspace, like changes to automations,
+        segments and imports. To collect logs from several workspaces, use a key from
+        each one. The response is ``{"data": [...], "users": [...],
+        "pagination": {...}}``, with ``service_accounts`` too when a service account
+        is named:
+
+        * ``data``: the entries. Each has its ``id``, a ``timestamp`` (unix seconds),
+          the ``user_id`` of the team member who made the change (``0`` when no
+          signed-in team member made it), its ``ip_addr``, the
+          ``object_type``, ``object_id`` and ``version`` of the object that changed,
+          the ``action`` (like ``"Created"``, ``"Updated"`` or ``"Deleted"``), and the
+          object as saved after the change in ``data``.
+        * ``users`` and ``service_accounts``: the team members (with their email
+          addresses) and service accounts named in ``data``.
+        * ``pagination``: ``limit``, ``sort_order`` and ``next_cursor``. Pass
+          ``next_cursor`` as ``cursor`` to get the next page; it is ``0`` on the last
+          page, which can still hold entries.
+
+        Results cover the audit log history your plan includes. On large workspaces,
+        filter by ``object_type`` and page with ``cursor`` rather than raising
+        ``limit``. The options are keyword-only, left out of the request when ``None``:
+
+        * ``limit``: entries per page, up to 100; the default is 20.
+        * ``sort_order``: ``"desc"`` (the default) returns the newest entries first.
+          Use ``"asc"`` to poll for new entries: pass the ``id`` of the last entry you
+          received as ``cursor`` to get only the entries after it.
+        * ``cursor``: an entry ``id``; returns the entries after it with
+          ``sort_order="asc"``, or before it with ``"desc"``.
+        * ``user_id``, ``service_account_id``: only the actions taken by this team
+          member or service account.
+        * ``ip_addr``: only entries from IP addresses that start with this value.
+        * ``start_time``, ``end_time``: only entries at or after, or at or before, this
+          time, in RFC 3339 format, like ``"2026-11-01T00:00:00Z"``.
+        * ``object_type``: only one kind of object, as named in each entry's
+          ``object_type``, like ``"Segment"``.
+        * ``object_id``: only one object. Requires ``object_type``.
+        * ``action``: ``"created"``, ``"updated"`` or ``"deleted"``; only one kind of
+          change. Requires ``object_type`` or ``object_id``.
+        * ``attribute_name``: only entries where this field changed. Requires
+          ``object_type`` or ``object_id``.
+        * ``campaign_id``: only the actions in one automation. Requires
+          ``object_type="CampaignAction"``.
+        * ``campaign_type``: ``"triggered_broadcast"`` returns only API-triggered
+          broadcasts, ``"exclude_triggered_broadcast"`` leaves them out. Requires
+          ``object_type="Campaign"``.
+
+        The API answers 400 for an invalid option, like a ``start_time`` that isn't in
+        RFC 3339 format, raised as :class:`CustomerIOException` with that
+        ``status_code``.
+        """
+        params = {
+            "limit": limit,
+            "sort_order": sort_order,
+            "cursor": cursor,
+            "user_id": user_id,
+            "service_account_id": service_account_id,
+            "ip_addr": ip_addr,
+            "start_time": start_time,
+            "end_time": end_time,
+            "object_type": object_type,
+            "object_id": object_id,
+            "action": action,
+            "attribute_name": attribute_name,
+        }
+        params.update(campaign_id=campaign_id, campaign_type=campaign_type)
+        resp = self.send_request("GET", f"{self.url}/v1/audit_logs" + _query_string(params))
+        return resp.json()
+
+    def get_audit_log(self, audit_log_id):
+        """Return one audit log entry from the workspace your key belongs to.
+
+        The response is ``{"data": {...}}``: the entry, with the fields
+        :meth:`list_audit_logs` describes. When a team member or a service account made
+        the change, ``user`` (with the team member's email address) or
+        ``service_account`` names them. For an update, ``changed_from`` and
+        ``changed_to`` hold the values of the fields that changed, before and after.
+        ``audit_log_id`` is an entry's ``id``. The API answers 404 when the workspace
+        has no entry with this id, raised as :class:`CustomerIOException` with that
+        ``status_code``.
+        """
+        resp = self.send_request("GET", self._audit_log_url("audit_logs", audit_log_id))
+        return resp.json()
+
+    def list_account_audit_logs(
+        self,
+        *,
+        limit=None,
+        sort_order=None,
+        cursor=None,
+        user_id=None,
+        service_account_id=None,
+        ip_addr=None,
+        start_time=None,
+        end_time=None,
+        object_type=None,
+        object_id=None,
+        action=None,
+        attribute_name=None,
+    ):
+        """Return a page of the account-wide audit log, newest first.
+
+        The account audit log holds sign-ins and failed sign-ins, team members, roles,
+        API keys, and single sign-on (SSO) settings. It needs an audit log key, which
+        an account admin creates in the UI, and works only while the team member who
+        created the key is an account admin. Other App API keys get a 403, raised as
+        :class:`CustomerIOException` with that ``status_code``.
+
+        The response and the keyword-only options are those of
+        :meth:`list_audit_logs`, without ``campaign_id`` and ``campaign_type``.
+        Results cover the audit log history your plan includes.
+        """
+        params = {
+            "limit": limit,
+            "sort_order": sort_order,
+            "cursor": cursor,
+            "user_id": user_id,
+            "service_account_id": service_account_id,
+            "ip_addr": ip_addr,
+            "start_time": start_time,
+            "end_time": end_time,
+            "object_type": object_type,
+            "object_id": object_id,
+            "action": action,
+            "attribute_name": attribute_name,
+        }
+        resp = self.send_request("GET", f"{self.url}/v1/account/audit_logs" + _query_string(params))
+        return resp.json()
+
+    def get_account_audit_log(self, audit_log_id):
+        """Return one account audit log entry.
+
+        The response is shaped like :meth:`get_audit_log`'s; for an update, the entry
+        includes the fields that changed. ``audit_log_id`` is an entry's ``id``. Like
+        :meth:`list_account_audit_logs`, it needs an audit log key: other App API keys
+        get a 403, raised as :class:`CustomerIOException` with that ``status_code``.
+        """
+        resp = self.send_request("GET", self._audit_log_url("account/audit_logs", audit_log_id))
+        return resp.json()
+
+    def _audit_log_url(self, path, audit_log_id):
+        return f"{self.url}/v1/{path}/{_path_segment('audit_log_id', audit_log_id)}"
+
     def _build_session(self):
         session = super()._build_session()
         session.headers["Authorization"] = f"Bearer {self.key}"
