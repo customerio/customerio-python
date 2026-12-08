@@ -137,6 +137,16 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(response_body)
             return
+        # Subscription center token for customer 400 answers 400, as the API does for
+        # an id that matches nobody.
+        if self.path == "/v1/subscription_center/400/token":
+            response_body = bytes('{"errors":[{"detail":"bad request","status":"400"}]}', "utf-8")
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
 
         response_body = bytes("{}", "utf-8")
         self.send_response(200)

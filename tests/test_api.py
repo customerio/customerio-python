@@ -3002,6 +3002,40 @@ class TestAPIClient(HTTPSTestCase):
                     method(missing)
         self.assertEqual(requests_seen, [])
 
+    def test_list_subscription_topics(self):
+        seen = self._expect_get("/v1/subscription_topics")
+        self.assertEqual(self.client.list_subscription_topics(), {})
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn("?", seen[0].url)
+
+    def test_list_subscription_channels(self):
+        seen = self._expect_get("/v1/subscription_channels")
+        self.assertEqual(self.client.list_subscription_channels(), {})
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn("?", seen[0].url)
+
+    def test_get_subscription_center_token(self):
+        seen = self._expect_get("/v1/subscription_center/5/token")
+        self.assertEqual(self.client.get_subscription_center_token(5), {})
+        self.client.get_subscription_center_token("5")
+        self.assertEqual(len(seen), 2)
+
+        self._expect_get("/v1/subscription_center/a%2Fb%20c/token")
+        self.client.get_subscription_center_token("a/b c")
+
+    def test_get_subscription_center_token_unknown_customer(self):
+        with self.assertRaises(CustomerIOException) as ctx:
+            self.client.get_subscription_center_token("400")
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_get_subscription_center_token_requires_customer_id(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for missing in (None, ""):
+            with self.assertRaisesRegex(CustomerIOException, "^customer_id is required$"):
+                self.client.get_subscription_center_token(missing)
+        self.assertEqual(requests_seen, [])
+
 
 if __name__ == "__main__":
     unittest.main()
