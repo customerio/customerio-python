@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.11.0](https://github.com/customerio/customerio-python/compare/v3.10.0...v3.11.0) (2026-12-08)
+
+
+### Features
+
+* **assets:** add asset file and folder calls ([#181](https://github.com/customerio/customerio-python/issues/181)) ([1acd802](https://github.com/customerio/customerio-python/commit/1acd80275ac2224c89ed6b66c5f69445b0b63012))
+* **esp:** add the email suppression calls ([#187](https://github.com/customerio/customerio-python/issues/187)) ([a4c3062](https://github.com/customerio/customerio-python/commit/a4c306276a4c73f2ea2827bb32acd04aca9c0d47))
+* **info:** add the IP address list call ([#186](https://github.com/customerio/customerio-python/issues/186)) ([38c1240](https://github.com/customerio/customerio-python/commit/38c12405cf663dc8125185e705c3d472432ae81a))
+* **sender-identities:** add sender identity calls ([#184](https://github.com/customerio/customerio-python/issues/184)) ([fac481b](https://github.com/customerio/customerio-python/commit/fac481b7c556973444d3833d1da1a7ff296fcbb0))
+* **subscription-center:** add subscription topic, channel and token calls ([#185](https://github.com/customerio/customerio-python/issues/185)) ([1be3820](https://github.com/customerio/customerio-python/commit/1be38207bbf6a47082636a6f1a19ae34f2cdff7f))
+
+
+### Bug Fixes
+
+* **pipelines:** accept the identity shapes the API takes and check batch items ([#182](https://github.com/customerio/customerio-python/issues/182)) ([5d2a48f](https://github.com/customerio/customerio-python/commit/5d2a48f9c16dc57a3c514f3e30ca6d42b57abe0d))
+
 ## [3.10.0](https://github.com/customerio/customerio-python/compare/v3.9.0...v3.10.0) (2026-12-07)
 
 
