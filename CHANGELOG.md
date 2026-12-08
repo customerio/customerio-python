@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.12.0](https://github.com/customerio/customerio-python/compare/v3.11.0...v3.12.0) (2026-12-08)
+
+
+### Features
+
+* **audit-logs:** add the audit log list and lookup calls ([#192](https://github.com/customerio/customerio-python/issues/192)) ([2c6100f](https://github.com/customerio/customerio-python/commit/2c6100fdb65748019fed7a46a3030e49448678a9))
+* **data-index:** add the attribute and event metadata calls ([#188](https://github.com/customerio/customerio-python/issues/188)) ([06213a5](https://github.com/customerio/customerio-python/commit/06213a5e98e5ccba29f21c0626cecd6e96df6adf))
+* **live-notifications:** add the live notification start, update, end and status calls ([#193](https://github.com/customerio/customerio-python/issues/193)) ([bfcf4e6](https://github.com/customerio/customerio-python/commit/bfcf4e668aeaffebc1f7d787f1149c6d13ceef2f))
+* **workspaces:** add the list workspaces call ([#189](https://github.com/customerio/customerio-python/issues/189)) ([616d926](https://github.com/customerio/customerio-python/commit/616d926b5936320dc2a12bcf80ea306919b70d25))
+
 ## [3.11.0](https://github.com/customerio/customerio-python/compare/v3.10.0...v3.11.0) (2026-12-08)
 
 
