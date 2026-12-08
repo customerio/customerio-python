@@ -86,6 +86,21 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        # ESP suppression deletes answer 204 No Content; the read-only blocks list
+        # answers 400.
+        if self.path.startswith("/v1/esp/suppression/"):
+            if self.path.startswith("/v1/esp/suppression/blocks/"):
+                response_body = bytes('{"errors":[{"detail":"read-only","status":"400"}]}', "utf-8")
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response_body)))
+                self.end_headers()
+                self.wfile.write(response_body)
+                return
+            self.send_response(204)
+            self.end_headers()
+            return
+
         # Collection, sync and source deletes answer 204 No Content; the collection and
         # source id 404 answer 404.
         if self.path.startswith("/v1/collections/"):
@@ -132,6 +147,16 @@ class Handler(BaseHTTPRequestHandler):
             usage = {"campaigns": [301, 302], "sent_newsletters": None, "draft_newsletters": [77]}
             response_body = bytes(json.dumps(usage), "utf-8")
             self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+        # ESP suppressions on the domain missing.example.com answer 404, as the API does
+        # for a domain that isn't one of the workspace's sending domains.
+        if self.path.startswith("/v1/esp/domains/missing.example.com/"):
+            response_body = bytes('{"errors":[{"detail":"not found","status":"404"}]}', "utf-8")
+            self.send_response(404)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(response_body)))
             self.end_headers()

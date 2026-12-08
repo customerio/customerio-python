@@ -3042,6 +3042,98 @@ class TestAPIClient(HTTPSTestCase):
         self.assertEqual(len(seen), 1)
         self.assertNotIn("?", seen[0].url)
 
+    def test_search_suppression(self):
+        seen = self._expect_get("/v1/esp/search_suppression/person%40example.com")
+        self.assertEqual(self.client.search_suppression("person@example.com"), {})
+        self.assertEqual(len(seen), 1)
+
+        self._expect_get("/v1/esp/search_suppression/a%2Fb%20c%40example.com")
+        self.client.search_suppression("a/b c@example.com")
+
+    def test_list_suppressions(self):
+        seen = self._expect_get("/v1/esp/suppression/bounces")
+        self.assertEqual(self.client.list_suppressions("bounces"), {})
+        self.assertEqual(len(seen), 1)
+
+        self._expect_get(
+            "/v1/esp/suppression/spam_reports?limit=50&offset=100&domain=mail.example.com"
+        )
+        self.client.list_suppressions(
+            "spam_reports", limit=50, offset=100, domain="mail.example.com"
+        )
+
+        self._expect_get("/v1/esp/suppression/blocks?offset=0")
+        self.client.list_suppressions("blocks", offset=0)
+
+    def test_list_domain_suppressions(self):
+        seen = self._expect_get("/v1/esp/domains/mail.example.com/suppression/bounces")
+        self.assertEqual(self.client.list_domain_suppressions("mail.example.com", "bounces"), {})
+        self.assertEqual(len(seen), 1)
+
+        self._expect_get(
+            "/v1/esp/domains/mail.example.com/suppression/spam_reports"
+            "?limit=10&email=person%40example.com&start=YWJj%3D"
+        )
+        self.client.list_domain_suppressions(
+            "mail.example.com", "spam_reports", limit=10, email="person@example.com", start="YWJj="
+        )
+
+        self._expect_get("/v1/esp/domains/a%2Fb/suppression/bounces")
+        self.client.list_domain_suppressions("a/b", "bounces")
+
+    def test_list_domain_suppressions_unknown_domain(self):
+        with self.assertRaises(CustomerIOException) as ctx:
+            self.client.list_domain_suppressions("missing.example.com", "bounces")
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_create_suppression(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "POST")
+            self.assertIsNone(request.body)
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            suffix = "/v1/esp/suppression/bounces/person%40example.com"
+            self.assertTrue(
+                request.url.endswith(suffix), f"url: {request.url} expected suffix: {suffix}"
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertEqual(self.client.create_suppression("bounces", "person@example.com"), {})
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_delete_suppression(self):
+        seen = self._expect_delete("/v1/esp/suppression/spam_reports/person%40example.com")
+        self.assertIsNone(self.client.delete_suppression("spam_reports", "person@example.com"))
+        self.assertEqual(len(seen), 1)
+
+    def test_delete_suppression_read_only_type(self):
+        with self.assertRaises(CustomerIOException) as ctx:
+            self.client.delete_suppression("blocks", "person@example.com")
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_esp_methods_require_args(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        c = self.client
+        domain, email = "mail.example.com", "a@example.com"
+        for missing in (None, ""):
+            for method, args, name in (
+                (c.search_suppression, (missing,), "email"),
+                (c.list_suppressions, (missing,), "suppression_type"),
+                (c.list_domain_suppressions, (missing, "bounces"), "domain"),
+                (c.list_domain_suppressions, (domain, missing), "suppression_type"),
+                (c.create_suppression, (missing, email), "suppression_type"),
+                (c.create_suppression, ("bounces", missing), "email"),
+                (c.delete_suppression, (missing, email), "suppression_type"),
+                (c.delete_suppression, ("bounces", missing), "email"),
+            ):
+                with self.assertRaisesRegex(CustomerIOException, f"^{name} is required$"):
+                    method(*args)
+        self.assertEqual(requests_seen, [])
+
 
 if __name__ == "__main__":
     unittest.main()
