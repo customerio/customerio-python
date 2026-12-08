@@ -17,6 +17,9 @@ PIPELINES_URLS = {
     Regions.EU: "https://cdp-eu.customer.io/v1",
 }
 
+# The call types a batch item can name in its ``type``.
+_BATCH_TYPES = ("identify", "track", "page", "screen", "group", "alias")
+
 
 def _is_empty(value):
     """``True`` for ``None``, an empty or whitespace string, or a non-finite float."""
@@ -132,17 +135,16 @@ class PipelinesClient(ClientBase):
         ``payload`` needs a ``userId`` or an ``anonymousId``; ``traits`` holds the
         person's attributes, like ``{"userId": "123", "traits": {"plan": "pro"}}``.
         """
-        self._require_identity(payload)
+        self._check_call("identify", payload)
         return self._post("/identify", payload)
 
     def track(self, payload):
-        """Record an event for a person.
+        """Record an event for a person, or for a group.
 
-        ``payload`` needs a ``userId`` or an ``anonymousId`` and an ``event`` name;
-        ``properties`` holds the event's attributes.
+        ``payload`` needs a ``userId``, an ``anonymousId`` or a ``groupId``, and an
+        ``event`` name; ``properties`` holds the event's attributes.
         """
-        self._require_identity(payload)
-        self._require(payload, "event")
+        self._check_call("track", payload)
         return self._post("/track", payload)
 
     def page(self, payload):
@@ -151,7 +153,7 @@ class PipelinesClient(ClientBase):
         ``payload`` needs a ``userId`` or an ``anonymousId``, and takes an optional
         ``name``, ``category`` and ``properties``.
         """
-        self._require_identity(payload)
+        self._check_call("page", payload)
         return self._post("/page", payload)
 
     def screen(self, payload):
@@ -160,27 +162,25 @@ class PipelinesClient(ClientBase):
         ``payload`` needs a ``userId`` or an ``anonymousId``, and takes an optional
         ``name``, ``category`` and ``properties``.
         """
-        self._require_identity(payload)
+        self._check_call("screen", payload)
         return self._post("/screen", payload)
 
     def group(self, payload):
-        """Add a person to a group, like a company or account.
+        """Create or update a group, like a company or account, and optionally add a person.
 
-        ``payload`` needs a ``userId`` or an ``anonymousId`` and a ``groupId``;
-        ``traits`` holds the group's attributes.
+        ``payload`` needs a ``groupId``; ``traits`` holds the group's attributes. With a
+        ``userId`` or an ``anonymousId``, that person is added to the group.
         """
-        self._require_identity(payload)
-        self._require(payload, "groupId")
+        self._check_call("group", payload)
         return self._post("/group", payload)
 
     def alias(self, payload):
         """Merge a previous identity into a person.
 
-        ``payload`` needs a ``userId`` and the ``previousId`` to merge into it.
+        ``payload`` needs a ``userId`` or an ``anonymousId``, and the ``previousId``
+        to merge into it.
         """
-        self._require_payload(payload)
-        self._require(payload, "userId")
-        self._require(payload, "previousId")
+        self._check_call("alias", payload)
         return self._post("/alias", payload)
 
     def batch(self, items):
@@ -190,11 +190,18 @@ class PipelinesClient(ClientBase):
         call (``"identify"``, ``"track"``, ``"page"``, ``"screen"``, ``"group"`` or
         ``"alias"``). Each item gets its own ``messageId``, ``timestamp`` and
         ``context.library`` when it doesn't set them. A batch can be up to 500 KB.
+
+        Before anything is sent, each item is checked like its single call, and an item
+        with no ``type``, another ``type`` or a missing field raises
+        :class:`CustomerIOException` naming its index, like
+        ``"items[2]: groupId is required"``.
         """
         if not isinstance(items, (list, tuple)) or len(items) == 0:
             raise CustomerIOException("items is required")
         if not all(isinstance(item, dict) for item in items):
             raise CustomerIOException("each item must be a dict")
+        for index, item in enumerate(items):
+            self._check_batch_item(index, item)
         body = {"batch": [self._envelope(item) for item in items]}
         resp = self.send_request("POST", self.url + "/batch", body)
         return self._json(resp)
@@ -203,10 +210,43 @@ class PipelinesClient(ClientBase):
         if not isinstance(payload, dict):
             raise CustomerIOException("payload must be a dict")
 
-    def _require_identity(self, payload):
+    def _check_call(self, call_type, payload):
+        """Raise when ``payload`` lacks a field its call needs.
+
+        These are the fields the API refuses a call without in strict mode, and drops
+        it without otherwise.
+        """
         self._require_payload(payload)
-        if _is_empty(payload.get("userId")) and _is_empty(payload.get("anonymousId")):
-            raise CustomerIOException("userId or anonymousId is required")
+        if call_type == "track":
+            self._require_identity(payload, "groupId")
+            self._require(payload, "event")
+        elif call_type == "group":
+            self._require(payload, "groupId")
+        elif call_type == "alias":
+            self._require_identity(payload)
+            self._require(payload, "previousId")
+        else:
+            self._require_identity(payload)
+
+    def _check_batch_item(self, index, item):
+        """Check a batch item like its single call, naming its index on failure."""
+        try:
+            call_type = item.get("type")
+            if _is_empty(call_type):
+                raise CustomerIOException("type is required")
+            if call_type not in _BATCH_TYPES:
+                raise CustomerIOException(
+                    f"type must be one of {', '.join(_BATCH_TYPES[:-1])} or {_BATCH_TYPES[-1]}"
+                )
+            self._check_call(call_type, item)
+        except CustomerIOException as e:
+            raise CustomerIOException(f"items[{index}]: {e}") from None
+
+    def _require_identity(self, payload, *also):
+        """Need one of ``userId``, ``anonymousId`` and the ``also`` fields."""
+        fields = ("userId", "anonymousId", *also)
+        if all(_is_empty(payload.get(field)) for field in fields):
+            raise CustomerIOException(f"{', '.join(fields[:-1])} or {fields[-1]} is required")
 
     def _require(self, payload, field):
         if _is_empty(payload.get(field)):

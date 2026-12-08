@@ -225,11 +225,25 @@ class TestPipelinesClient(HTTPSTestCase):
         self.assertEqual(body["properties"], {"plan": "pro"})
         self._assert_envelope(body)
 
+    def test_track_accepts_a_group_id_in_place_of_a_person(self):
+        self.client.track({"groupId": "g1", "event": "Plan Upgraded"})
+
+        url, body, _ = self._sent()
+        self.assertTrue(url.endswith("/v1/track"), url)
+        self.assertEqual(body["groupId"], "g1")
+        self.assertNotIn("userId", body)
+        self.assertNotIn("anonymousId", body)
+
     def test_track_validates(self):
-        with self.assertRaisesRegex(CustomerIOException, "userId or anonymousId is required"):
-            self.client.track({"event": "Signed Up"})
+        for payload in ({"event": "Signed Up"}, {"groupId": " ", "event": "Signed Up"}):
+            with self.assertRaisesRegex(
+                CustomerIOException, "^userId, anonymousId or groupId is required$"
+            ):
+                self.client.track(payload)
         with self.assertRaisesRegex(CustomerIOException, "event is required"):
             self.client.track({"userId": "u1"})
+        with self.assertRaisesRegex(CustomerIOException, "event is required"):
+            self.client.track({"groupId": "g1"})
         self.assertEqual(self.requests, [])
 
     def test_page(self):
@@ -241,8 +255,10 @@ class TestPipelinesClient(HTTPSTestCase):
         self._assert_envelope(body)
 
     def test_page_validates(self):
-        with self.assertRaisesRegex(CustomerIOException, "userId or anonymousId is required"):
-            self.client.page({"name": "Home"})
+        for payload in ({"name": "Home"}, {"groupId": "g1", "name": "Home"}):
+            with self.assertRaisesRegex(CustomerIOException, "^userId or anonymousId is required$"):
+                self.client.page(payload)
+        self.assertEqual(self.requests, [])
 
     def test_screen(self):
         self.client.screen({"userId": "u1", "name": "Settings"})
@@ -265,11 +281,22 @@ class TestPipelinesClient(HTTPSTestCase):
         self.assertEqual(body["traits"], {"plan": "enterprise"})
         self._assert_envelope(body)
 
+    def test_group_needs_only_a_group_id(self):
+        self.client.group({"groupId": "g1", "traits": {"name": "Acme"}})
+
+        url, body, _ = self._sent()
+        self.assertTrue(url.endswith("/v1/group"), url)
+        self.assertEqual(body["groupId"], "g1")
+        self.assertNotIn("userId", body)
+        self.assertNotIn("anonymousId", body)
+
     def test_group_validates(self):
-        with self.assertRaisesRegex(CustomerIOException, "userId or anonymousId is required"):
-            self.client.group({"groupId": "g1"})
-        with self.assertRaisesRegex(CustomerIOException, "groupId is required"):
-            self.client.group({"userId": "u1"})
+        for payload in ({"userId": "u1"}, {"groupId": ""}):
+            with self.assertRaisesRegex(CustomerIOException, "groupId is required"):
+                self.client.group(payload)
+        with self.assertRaisesRegex(CustomerIOException, "payload must be a dict"):
+            self.client.group(None)
+        self.assertEqual(self.requests, [])
 
     def test_alias(self):
         self.client.alias({"userId": "u1", "previousId": "p1"})
@@ -280,13 +307,25 @@ class TestPipelinesClient(HTTPSTestCase):
         self.assertEqual(body["previousId"], "p1")
         self._assert_envelope(body)
 
+    def test_alias_accepts_an_anonymous_id(self):
+        self.client.alias({"anonymousId": "a1", "previousId": "p1"})
+
+        url, body, _ = self._sent()
+        self.assertTrue(url.endswith("/v1/alias"), url)
+        self.assertEqual(body["anonymousId"], "a1")
+        self.assertEqual(body["previousId"], "p1")
+        self.assertNotIn("userId", body)
+
     def test_alias_validates(self):
-        with self.assertRaisesRegex(CustomerIOException, "userId is required"):
-            self.client.alias({"anonymousId": "a1", "previousId": "p1"})
-        with self.assertRaisesRegex(CustomerIOException, "previousId is required"):
-            self.client.alias({"userId": "u1"})
+        for payload in ({"previousId": "p1"}, {"groupId": "g1", "previousId": "p1"}):
+            with self.assertRaisesRegex(CustomerIOException, "^userId or anonymousId is required$"):
+                self.client.alias(payload)
+        for payload in ({"userId": "u1"}, {"anonymousId": "a1", "previousId": " "}):
+            with self.assertRaisesRegex(CustomerIOException, "previousId is required"):
+                self.client.alias(payload)
         with self.assertRaisesRegex(CustomerIOException, "payload must be a dict"):
             self.client.alias(None)
+        self.assertEqual(self.requests, [])
 
     def test_batch(self):
         items = [
@@ -306,6 +345,60 @@ class TestPipelinesClient(HTTPSTestCase):
         self.assertNotEqual(body["batch"][0]["messageId"], body["batch"][1]["messageId"])
         # The caller's dicts are left as they were.
         self.assertNotIn("messageId", items[0])
+
+    def test_batch_accepts_the_loosened_shapes(self):
+        items = [
+            {"type": "alias", "anonymousId": "a1", "previousId": "p1"},
+            {"type": "group", "groupId": "g1"},
+            {"type": "track", "groupId": "g1", "event": "Plan Upgraded"},
+        ]
+        self.client.batch(items)
+
+        _, body, _ = self._sent()
+        self.assertEqual([entry["type"] for entry in body["batch"]], ["alias", "group", "track"])
+
+    def test_batch_checks_each_item_like_its_call(self):
+        ok = {"type": "identify", "userId": "u1"}
+        cases = [
+            ([ok, ok, {"type": "group", "userId": "u1"}], "items[2]: groupId is required"),
+            ([{"type": "alias", "userId": "u1"}], "items[0]: previousId is required"),
+            (
+                [ok, {"type": "alias", "previousId": "p1"}],
+                "items[1]: userId or anonymousId is required",
+            ),
+            (
+                [{"type": "track", "event": "Signed Up"}],
+                "items[0]: userId, anonymousId or groupId is required",
+            ),
+            ([ok, {"type": "track", "userId": "u1"}], "items[1]: event is required"),
+            ([{"type": "identify"}], "items[0]: userId or anonymousId is required"),
+            (
+                [ok, {"type": "page", "groupId": "g1"}],
+                "items[1]: userId or anonymousId is required",
+            ),
+            ([{"type": "screen", "name": "Home"}], "items[0]: userId or anonymousId is required"),
+        ]
+        for items, message in cases:
+            with self.assertRaisesRegex(CustomerIOException, f"^{re.escape(message)}$"):
+                self.client.batch(items)
+        self.assertEqual(self.requests, [])
+
+    def test_batch_needs_a_known_type_on_each_item(self):
+        ok = {"type": "identify", "userId": "u1"}
+        for item in (
+            {"userId": "u1"},
+            {"type": "", "userId": "u1"},
+            {"type": None, "userId": "u1"},
+        ):
+            with self.assertRaisesRegex(
+                CustomerIOException, f"^{re.escape('items[1]: type is required')}$"
+            ):
+                self.client.batch([ok, item])
+        message = "items[0]: type must be one of identify, track, page, screen, group or alias"
+        for call_type in ("event", "Track", "record", 5):
+            with self.assertRaisesRegex(CustomerIOException, f"^{re.escape(message)}$"):
+                self.client.batch([{"type": call_type, "userId": "u1", "event": "X"}])
+        self.assertEqual(self.requests, [])
 
     def test_batch_validates(self):
         for items in ([], (), None, {"type": "track"}):

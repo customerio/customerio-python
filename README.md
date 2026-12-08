@@ -1044,7 +1044,8 @@ cdp.batch(
 ```
 
 * Each call takes a dict sent as given, with the Pipelines field names, which are camelCase (`userId`, `anonymousId`, `groupId`, `previousId`, `messageId`), unlike the rest of this package.
-* `identify`, `track`, `page`, `screen` and `group` need a `userId` or an `anonymousId`; `track` also needs an `event`, and `group` a `groupId`. `alias` needs a `userId` and a `previousId`. `batch` takes a non-empty list of these dicts, each with a `type` (`"identify"`, `"track"`, `"page"`, `"screen"`, `"group"` or `"alias"`), up to 500 KB in all. A missing field raises `CustomerIOException` before anything is sent.
+* `identify`, `page` and `screen` need a `userId` or an `anonymousId`. `track` needs a `userId`, an `anonymousId` or a `groupId`, and an `event`. `group` needs a `groupId`, and adds the person to the group when you pass a `userId` or an `anonymousId`. `alias` needs a `userId` or an `anonymousId`, and a `previousId`. A missing field raises `CustomerIOException` before anything is sent.
+* `batch` takes a non-empty list of these dicts, each with a `type` (`"identify"`, `"track"`, `"page"`, `"screen"`, `"group"` or `"alias"`), up to 500 KB in all. Each item is checked like its single call before anything is sent, and a bad item raises `CustomerIOException` naming its index, like `items[2]: groupId is required`.
 * Each call, and each batch item, gets a `messageId` (a UUID), a `timestamp` (now, as an ISO-8601 string) and `context.library` when you don't set them. Set your own `messageId` to make a call idempotent, or `timestamp` to backfill; a `datetime` `timestamp` is sent as an ISO-8601 string.
 * Each call returns the API's JSON as a dict and raises `CustomerIOException` on a status outside 2xx.
 
