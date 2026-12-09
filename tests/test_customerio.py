@@ -11,7 +11,7 @@ from urllib3.connection import HTTPConnection
 from customerio import CustomerIO, CustomerIOException, Regions
 from customerio.client_base import TCP_KEEPALIVE_IDLE_TIMEOUT, TCP_KEEPALIVE_INTERVAL
 from customerio.constants import CIOID, EMAIL, ID
-from tests.server import HTTPSTestCase
+from tests.server import ACCOUNT_REGION, HTTPSTestCase
 
 # test uses a self signed certificate so disable the warning messages
 urllib3.disable_warnings()
@@ -851,6 +851,112 @@ class TestCustomerIO(HTTPSTestCase):
 
         with self.assertRaises(CustomerIOException):
             self.cio.batch(None)
+
+    def test_entity_call(self):
+        requests_seen = []
+        operation = {
+            "type": "person",
+            "action": "identify",
+            "identifiers": {"id": "1"},
+            "attributes": {"name": "Alice", "signed_up": datetime(2026, 1, 2, tzinfo=timezone.utc)},
+        }
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": _basic_auth_str("siteid", "apikey"),
+                    "content_type": "application/json",
+                    "url_suffix": "/api/v2/entity",
+                    "body": {
+                        "type": "person",
+                        "action": "identify",
+                        "identifiers": {"id": "1"},
+                        "attributes": {"name": "Alice", "signed_up": 1767312000},
+                    },
+                },
+            )
+
+        self.cio.http.hooks = dict(response=check_request)
+        resp = self.cio.entity(operation)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(requests_seen), 1)
+        self.assertEqual(
+            requests_seen[0].url,
+            f"https://{self.server.server_address[0]}:{self.server.server_port}/api/v2/entity",
+        )
+
+        for operation in (None, {}, [], "identify", [{"type": "person"}]):
+            with self.assertRaisesRegex(
+                CustomerIOException, "^operation must be a non-empty dict$"
+            ):
+                self.cio.entity(operation)
+        self.assertEqual(len(requests_seen), 1)
+
+    def test_entity_url_on_default_port(self):
+        cio = CustomerIO(site_id="siteid", api_key="apikey", region=Regions.EU)
+        self.assertEqual(cio._track_v2_url("entity"), "https://track-eu.customer.io/api/v2/entity")
+
+    def test_get_account_region_call(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "GET",
+                    "authorization": _basic_auth_str("siteid", "apikey"),
+                    "url_suffix": "/api/v1/accounts/region",
+                },
+            )
+
+        self.cio.http.hooks = dict(response=check_request)
+        self.assertEqual(self.cio.get_account_region(), ACCOUNT_REGION)
+        self.assertEqual(len(requests_seen), 1)
+        self.assertIsNone(requests_seen[0].body)
+
+    def test_submit_form_call(self):
+        requests_seen = []
+
+        def check_request(url_suffix, resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": _basic_auth_str("siteid", "apikey"),
+                    "content_type": "application/json",
+                    "url_suffix": url_suffix,
+                    "body": {"data": {"email": "person@example.com", "first_name": "Cool"}},
+                },
+            )
+
+        data = {"email": "person@example.com", "first_name": "Cool"}
+        self.cio.http.hooks = dict(response=partial(check_request, "/api/v1/forms/signup/submit"))
+        self.cio.submit_form("signup", data)
+
+        self.cio.http.hooks = dict(
+            response=partial(check_request, "/api/v1/forms/a%2Fb%20c/submit")
+        )
+        self.cio.submit_form("a/b c", data)
+
+        self.cio.http.hooks = dict(response=partial(check_request, "/api/v1/forms/42/submit"))
+        self.cio.submit_form(42, data)
+        self.assertEqual(len(requests_seen), 3)
+
+    def test_submit_form_requires_args(self):
+        requests_seen = []
+        self.cio.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for form_id in (None, ""):
+            with self.assertRaisesRegex(CustomerIOException, "^form_id is required$"):
+                self.cio.submit_form(form_id, {"email": "person@example.com"})
+        for data in (None, {}, [], "email", [("email", "person@example.com")]):
+            with self.assertRaisesRegex(CustomerIOException, "^data must be a non-empty dict$"):
+                self.cio.submit_form("signup", data)
+        self.assertEqual(requests_seen, [])
 
     def test_add_customers_to_segment_call(self):
         requests_seen = []
