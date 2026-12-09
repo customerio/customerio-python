@@ -732,6 +732,29 @@ class APIClient(ClientBase):
             raise CustomerIOException("optouts must be a non-empty list")
         self.send_request("PUT", url, {"optouts": optouts})
 
+    def list_optouts(self, *, from_=None, start=None, limit=None):
+        """Return a page of the people in the workspace who have opted out of a sender.
+
+        The response is ``{"optouts": [...], "next": ...}``, with one item per person:
+        ``customer_id`` (the person's id), ``cio_id`` and ``optouts``, the senders and
+        channels the person has opted out of, as ``[{"from": ..., "channel": ...}]``
+        with ``channel`` ``"sms"`` or ``"whatsapp"``. An entry means the person is
+        opted out of that sender on that channel.
+
+        The options are keyword-only, left out of the request when ``None``:
+
+        * ``from_``: only people opted out of this sender on any channel, sent as
+          ``from``. For SMS it's a sender phone number (E.164), an alphanumeric sender
+          ID or a messaging service SID; for WhatsApp, the sender phone number.
+        * ``start``: the ``next`` cursor from a previous page.
+        * ``limit``: people per page, up to 1000; the default is 100.
+
+        ``next`` is absent or empty on the last page.
+        """
+        query = _query_string({"from": from_, "start": start, "limit": limit})
+        resp = self.send_request("GET", f"{self.url}/v1/optouts{query}")
+        return resp.json()
+
     def _customer_url(self, customer_id):
         return f"{self.url}/v1/customers/{_path_segment('customer_id', customer_id)}"
 

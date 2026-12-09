@@ -717,6 +717,21 @@ class TestAPIClient(HTTPSTestCase):
         self.assertEqual(self.client.get_customer_optouts(5), {})
         self.assertEqual(len(seen), 1)
 
+    def test_list_optouts(self):
+        seen = self._expect_get("/v1/optouts")
+        self.assertEqual(self.client.list_optouts(), {})
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn("?", seen[0].url)
+
+        self._expect_get("/v1/optouts?from=%2B15551234567&start=MTox&limit=500")
+        self.client.list_optouts(from_="+15551234567", start="MTox", limit=500)
+
+        self._expect_get("/v1/optouts?limit=1")
+        self.client.list_optouts(limit=1)
+
+        with self.assertRaises(TypeError):
+            self.client.list_optouts("+15551234567")
+
     def test_customer_methods_require_ids(self):
         for customer_id in (None, ""):
             for method in (
