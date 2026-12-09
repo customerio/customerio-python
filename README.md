@@ -512,6 +512,19 @@ To opt a person out of a sender, or back in, pass one entry per sender and chann
 client.update_customer_optouts("1", [{"from": "+15551234567", "optout": True, "channel": "sms"}])
 ```
 
+To list everyone in the workspace who has opted out of a sender, page through `list_optouts`. Each item is one person, with `customer_id`, `cio_id` and the `optouts` entries `get_customer_optouts` returns. It takes the keyword-only `from_` (one sender, sent as `from`), `start` (the `next` cursor from a previous page) and `limit` (up to 1000, default 100); `next` is absent or empty on the last page.
+
+```python
+start = None
+while True:
+    page = client.list_optouts(from_="+15551234567", start=start, limit=500)
+    for person in page["optouts"]:
+        print(person["cio_id"], person["optouts"])
+    start = page.get("next")
+    if not start:
+        break
+```
+
 With the one key `Client`, the same calls are on `cio.api_client`.
 
 ## Look up and manage segments
