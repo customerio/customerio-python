@@ -230,6 +230,79 @@ class TestAPIClient(HTTPSTestCase):
 
         self.client.send_in_app(in_app)
 
+    def _required_send_cases(self):
+        """Each send that needs ``transactional_message_id`` and ``identifiers``.
+
+        Gives the method, its request class, its path and the order the API checks
+        the two fields in.
+        """
+        tmid_first = ("transactional_message_id", "identifiers")
+        identifiers_first = ("identifiers", "transactional_message_id")
+        return [
+            (self.client.send_push, SendPushRequest, "push", tmid_first),
+            (self.client.send_sms, SendSMSRequest, "sms", tmid_first),
+            (self.client.send_whatsapp, SendWhatsAppRequest, "whatsapp", tmid_first),
+            (
+                self.client.send_inbox_message,
+                SendInboxMessageRequest,
+                "inbox_message",
+                identifiers_first,
+            ),
+            (self.client.send_in_app, SendInAppRequest, "in_app", identifiers_first),
+        ]
+
+    def _assert_refused(self, message, call, *args):
+        with self.assertRaises(CustomerIOException) as raised:
+            call(*args)
+        self.assertEqual(str(raised.exception), message)
+
+    def test_sends_require_transactional_message_id(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        message = 'Missing required field: "transactional_message_id"'
+        for send, request_class, _, _ in self._required_send_cases():
+            self._assert_refused(message, send, request_class(identifiers={"id": "customer_1"}))
+            self._assert_refused(message, send, {"identifiers": {"id": "customer_1"}})
+            self._assert_refused(
+                message,
+                send,
+                {"identifiers": {"id": "customer_1"}, "transactional_message_id": None},
+            )
+        self.assertEqual(requests_seen, [])
+
+    def test_sends_require_identifiers(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        message = 'Missing required field: "identifiers".'
+        for send, request_class, _, _ in self._required_send_cases():
+            self._assert_refused(message, send, request_class(transactional_message_id=100))
+            self._assert_refused(message, send, {"transactional_message_id": "welcome"})
+            self._assert_refused(
+                message, send, {"transactional_message_id": 100, "identifiers": None}
+            )
+        self.assertEqual(requests_seen, [])
+
+    def test_sends_missing_both_fields_name_the_one_the_api_checks_first(self):
+        messages = {
+            "transactional_message_id": 'Missing required field: "transactional_message_id"',
+            "identifiers": 'Missing required field: "identifiers".',
+        }
+        for send, request_class, _, order in self._required_send_cases():
+            self._assert_refused(messages[order[0]], send, request_class())
+            self._assert_refused(messages[order[0]], send, {})
+
+    def test_send_dicts_with_both_fields_send_the_same_body(self):
+        for send, _, path, _ in self._required_send_cases():
+            body = {
+                "transactional_message_id": "welcome",
+                "identifiers": {"email": "person@example.com"},
+                "message_data": {"order": 1001},
+                "auto_create": True,
+            }
+            seen = self._expect_post(f"/v1/send/{path}", dict(body))
+            send(body)
+            self.assertEqual(len(seen), 1)
+
     def test_create_import(self):
         import_data = {
             "name": "Device tokens",
@@ -264,6 +337,18 @@ class TestAPIClient(HTTPSTestCase):
 
         with self.assertRaises(CustomerIOException):
             self.client.create_import("https://example.com/devices.csv")
+
+    def test_create_import_requires_name(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        import_data = {"data_file_url": "https://example.com/devices.csv", "type": "device"}
+        for name in ({}, {"name": None}, {"name": ""}):
+            self._assert_refused(
+                "name must be a non-empty string",
+                self.client.create_import,
+                import_data | name,
+            )
+        self.assertEqual(requests_seen, [])
 
     def test_get_import(self):
         requests_seen = []
@@ -2769,6 +2854,50 @@ class TestAPIClient(HTTPSTestCase):
         self.assertEqual(self.client.create_collection_source(source), {})
         self.assertEqual(len(seen), 1)
 
+    def test_create_collection_source_requires_provider_and_credentials(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        source = {"name": "exports", "bucket": "example-bucket", "region": "us-east-1"}
+        credentials = {"credentials": {"access_key_id": "id", "secret_access_key": "secret"}}
+        for provider in ({}, {"provider": None}, {"provider": ""}, {"provider": "  "}):
+            self._assert_refused(
+                "provider must be s3, gcs or azure",
+                self.client.create_collection_source,
+                source | provider | credentials,
+            )
+        for provider, message in (
+            ("s3", "an s3 source needs access_key_id and secret_access_key"),
+            (" S3 ", "an s3 source needs access_key_id and secret_access_key"),
+            ("gcs", "a gcs source needs service_account_key"),
+            ("azure", "sas_url must be an https URL on blob.core.windows.net"),
+            ("ftp", "provider must be s3, gcs or azure"),
+        ):
+            for missing in ({}, {"credentials": None}, {"credentials": {}}):
+                self._assert_refused(
+                    message,
+                    self.client.create_collection_source,
+                    source | {"provider": provider} | missing,
+                )
+        self.assertEqual(requests_seen, [])
+
+    def test_create_collection_source_with_provider_and_credentials_sends_the_same_body(self):
+        for source in (
+            {
+                "name": "exports",
+                "provider": "gcs",
+                "bucket": "example-bucket",
+                "credentials": {"service_account_key": "{}"},
+            },
+            {
+                "name": "exports",
+                "provider": "azure",
+                "credentials": {"sas_url": "https://example.blob.core.windows.net/c?sig=x"},
+            },
+        ):
+            seen = self._expect_post("/v1/collections/sources", dict(source))
+            self.assertEqual(self.client.create_collection_source(source), {})
+            self.assertEqual(len(seen), 1)
+
     def test_check_collection_source(self):
         seen = self._expect_empty_post("/v1/collections/sources/src_01/check")
         self.assertEqual(self.client.check_collection_source("src_01"), {})
@@ -3543,6 +3672,36 @@ class TestAPIClient(HTTPSTestCase):
         with self.assertRaisesRegex(CustomerIOException, "^notification_type is required$"):
             self.client.start_live_notification({"identifiers": {"id": "x"}})
         self.assertEqual(requests_seen, [])
+
+    def test_start_live_notification_requires_attributes_and_content_state(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        base = {"identifiers": {"id": "user_123"}, "notification_type": "com.example.order"}
+        attributes = {"attributes": {"header": "Order 1001"}}
+        content_state = {"content_state": {"status": "Packed"}}
+        for missing in ({}, {"attributes": None}, {"attributes": {}}):
+            self._assert_refused(
+                "attributes is required to start a live notification",
+                self.client.start_live_notification,
+                base | missing | content_state,
+            )
+        for missing in ({}, {"content_state": None}, {"content_state": {}}):
+            self._assert_refused(
+                "content_state is required to start a live notification",
+                self.client.start_live_notification,
+                base | attributes | missing,
+            )
+        self._assert_refused(
+            "attributes is required to start a live notification",
+            self.client.start_live_notification,
+            base,
+        )
+        self.assertEqual(requests_seen, [])
+
+        request = base | attributes | content_state
+        seen = self._expect_post("/v1/live_notifications/start", dict(request))
+        self.client.start_live_notification(request)
+        self.assertEqual(len(seen), 1)
 
     def test_update_live_notification(self):
         request = {

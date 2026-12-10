@@ -385,14 +385,19 @@ class CustomerIO(ClientBase):
 
         The endpoint needs no authentication; the delivery id says which message
         the metric is for. Raises :class:`CustomerIOException` before sending when
-        ``data`` is not a dict or has no ``delivery_id``, and when the API refuses
-        the metric (400). Returns the response.
+        ``data`` is not a dict or has no ``delivery_id`` or ``metric``, and when the
+        API refuses the metric (400). Returns the response.
         See https://customer.io/docs/api/track/#operation/metrics
         """
         if not isinstance(data, dict):
             raise CustomerIOException("data must be a dict")
         if data.get("delivery_id") is None or data.get("delivery_id") == "":
             raise CustomerIOException("delivery_id is required")
+        # The API also takes the metric as "event" when "metric" is absent, so such
+        # a dict is sent as before.
+        event = data.get("event") if "metric" not in data else None
+        if data.get("metric") is None and not (isinstance(event, str) and event != ""):
+            raise CustomerIOException("metric is required.")
         return self.send_request("POST", f"{self.base_url}/metrics", data)
 
     def unsubscribe(self, delivery_id, unsubscribe=True):

@@ -261,18 +261,18 @@ class TestClientRequests(HTTPSTestCase):
 
     def test_send_methods_go_to_the_app_api_with_bearer(self):
         http = self.cio.api_client.http
-        identifiers = {"id": "user_123"}
+        fields = {"identifiers": {"id": "user_123"}, "transactional_message_id": 1}
         sends = [
             (self.cio.send_email, SendEmailRequest(**EMAIL), "email"),
-            (self.cio.send_push, SendPushRequest(identifiers=identifiers), "push"),
-            (self.cio.send_sms, SendSMSRequest(identifiers=identifiers), "sms"),
-            (self.cio.send_whatsapp, SendWhatsAppRequest(identifiers=identifiers), "whatsapp"),
+            (self.cio.send_push, SendPushRequest(**fields), "push"),
+            (self.cio.send_sms, SendSMSRequest(**fields), "sms"),
+            (self.cio.send_whatsapp, SendWhatsAppRequest(**fields), "whatsapp"),
             (
                 self.cio.send_inbox_message,
-                SendInboxMessageRequest(identifiers=identifiers),
+                SendInboxMessageRequest(**fields),
                 "inbox_message",
             ),
-            (self.cio.send_in_app, SendInAppRequest(identifiers=identifiers), "in_app"),
+            (self.cio.send_in_app, SendInAppRequest(**fields), "in_app"),
         ]
 
         for send, request, path in sends:

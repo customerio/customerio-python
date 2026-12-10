@@ -380,6 +380,8 @@ SendPushRequest requires:
 * `transactional_message_id`: the ID of the transactional push message you want to send.
 * an `identifiers` object containing the `id` or `email` of your recipient. If the profile does not exist, Customer.io will create it.
 
+`send_push`, `send_sms`, `send_whatsapp`, `send_inbox_message` and `send_in_app` raise `CustomerIOException` before sending when either is missing, with the API's own message, like `Missing required field: "identifiers".`
+
 Use `send_push` referencing your request to send a transactional message. [Learn more about transactional messages and `SendPushRequest` properties](https://customer.io/docs/journeys/transactional-api).
 
 ```python
@@ -548,7 +550,7 @@ print(result["state"])
 print(result.get("error_download_url"))
 ```
 
-`create_import` takes a dict and requires `data_file_url` and `type`. The API also requires `name`, and `identifier` (`id` or `email`) for a `device` import. The import runs in the background, so call `get_import` again until `state` shows it has finished.
+`create_import` takes a dict and requires `data_file_url`, `type` and a non-empty `name`. The API also requires `identifier` (`id` or `email`) for a `device` import. The import runs in the background, so call `get_import` again until `state` shows it has finished.
 
 A device file needs these columns:
 * `id` or `email`, matching the `identifier` you chose
@@ -1096,7 +1098,7 @@ These take a dict sent as given (a list of row dicts for `update_collection_cont
 * `update_collection_content(collection_id, content)`: replace all of a collection's rows with `content`, a list of row dicts, sent as a JSON array. A replace that doesn't finish in time is queued: the API answers 202 with `{"collection": {...}, "write": {...}}`, and `get_collection_write` reads how it ends.
 * `submit_collection_write(collection_id, write)`: add, update or delete rows by key, for a collection with a key field. `write` holds the rows in `data`, a file at a `url`, or a file in a collection source as `source_id` and `path`. A row that sets the delete field to `True` deletes the row with its key. The API queues the write and answers 202 with `{"write": {"id": ..., "state": "queued"}}`.
 * `delete_collection(collection_id)`: delete a collection and its rows. Returns `None`.
-* `create_collection_source(source)`: connect an Amazon S3, Google Cloud Storage or Azure Blob Storage bucket as a collection source, with `name` (required), `provider` (`"s3"`, `"gcs"` or `"azure"`), `bucket`, `prefix`, `region` and `credentials`. The API reads the bucket before saving the source.
+* `create_collection_source(source)`: connect an Amazon S3, Google Cloud Storage or Azure Blob Storage bucket as a collection source, with `name`, `provider` (`"s3"`, `"gcs"` or `"azure"`) and `credentials` (all three required), and `bucket`, `prefix` and `region`. The API reads the bucket before saving the source.
 * `check_collection_source(source_id)`: check that a source's credentials can still read its bucket. `delete_collection_source(source_id)` deletes a source and returns `None`.
 * `set_collection_sync(collection_id, sync)`: load new or changed files from a source folder on a schedule. `sync` holds `source_id` (required), `prefix` and `poll_hours` (1 to 24). `poll_collection_sync(collection_id)` checks the folder now, and `delete_collection_sync(collection_id)` stops the sync and returns `None`.
 
@@ -1356,7 +1358,7 @@ print(client.get_live_notification(instance_id)["state"])
 * `end_live_notification(request)` ends a running activity; `instance_id` is required, and a final `content_state` (the default is the last one you sent), `attributes`, `push_payload` and `deep_link` are optional.
 * `get_live_notification(instance_id)` returns the activity's `state` (`"active"`, `"ended"`, `"expired"` or `"failed"`, with `failure_reason`), its `notification_type` and `platform`, its `started_at`, `ended_at` and `expires_at` timestamps, and its `last_delivery` (`{"id": ..., "operation": ..., "status": ..., "source": ..., "created_at": ...}` or `None`). A recently started activity can answer 404 until it's processed.
 
-The API answers 400 for a malformed request, like a missing required field, a `cio_`-prefixed `internal` identifier or an `instance_id` that isn't a valid ULID, and 404 for a person who doesn't exist, raised as `CustomerIOException` with that `status_code`. A `request` that isn't a dict, `identifiers` that aren't a dict, a missing `notification_type` on a start, or a missing `instance_id` raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
+The API answers 400 for a malformed request, like a missing required field, a `cio_`-prefixed `internal` identifier or an `instance_id` that isn't a valid ULID, and 404 for a person who doesn't exist, raised as `CustomerIOException` with that `status_code`. A `request` that isn't a dict, `identifiers` that aren't a dict, a missing `notification_type`, `attributes` or `content_state` on a start, or a missing `instance_id` raises `CustomerIOException` before anything is sent. With the one key `Client`, the same calls are on `cio.api_client`.
 
 ## Send data to the Pipelines API
 
