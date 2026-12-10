@@ -219,6 +219,26 @@ class TestClientRequests(HTTPSTestCase):
         self._expect(http, "POST", "/api/v1/customers/user_123/events")
         self.cio.pageview("user_123", "/pricing")
 
+    def test_report_metric_goes_to_the_track_api(self):
+        http = self.cio.track_client.http
+        sent = []
+
+        def record(resp, *args, **kwargs):
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": f"Bearer {US_KEY}",
+                    "url_suffix": "/api/v1/metrics",
+                },
+            )
+            sent.append(json.loads(resp.request.body))
+
+        http.hooks = dict(response=record)
+        data = {"delivery_id": "RPILAgUBcRhIBqSfeiIwdIYJKxTY", "metric": "delivered"}
+        self.assertEqual(self.cio.report_metric(data).status_code, 200)
+        self.assertEqual(sent, [data])
+
     def test_track_and_track_anonymous_send_the_event_type(self):
         http = self.cio.track_client.http
         sent = []

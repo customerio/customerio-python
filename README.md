@@ -55,7 +55,7 @@ cio.send_email(
 
 Passing `Regions.US` or `Regions.EU` when it disagrees with the key's region raises an error. A custom `Region` is accepted. Legacy App API keys still work for transactional and other App API calls, and default to `Regions.US` unless you pass `region`. Tracking calls send the key as a Bearer token, so on Pipelines workspaces they need a new secret key (`sk_…`) tied to a source.
 
-`identify`, `track`, `track_anonymous`, `pageview` and the `send_*` methods are on the client directly. The rest of the Track and App API are on `cio.track_client` and `cio.api_client`.
+`identify`, `track`, `track_anonymous`, `pageview`, `report_metric` and the `send_*` methods are on the client directly. The rest of the Track and App API are on `cio.track_client` and `cio.api_client`.
 
 If a call is refused, it raises a `KeyCapabilityError` (a subclass of `CustomerIOException`). A public key (`pk_…`) raises it before any request when you send a transactional message. A 401 or 403 from the server is re-raised as a `KeyCapabilityError` too, chained from the original error. A 401 or 403 can come from the key, its permissions, an IP allowlist or a disabled workspace.
 
@@ -300,6 +300,23 @@ Sends one operation to the v2 entity endpoint, in the same form as one item of `
 See REST documentation [here](https://customer.io/docs/api/track/#operation/entity)
 
 With the one key `Client`, these calls are on `cio.track_client`.
+
+### Report a delivery metric
+```python
+cio.report_metric({"delivery_id": delivery_id, "metric": "opened"})
+cio.report_metric(
+    {
+        "delivery_id": delivery_id,
+        "metric": "clicked",
+        "href": "https://example.com/pricing",
+        "timestamp": 1613063089,
+    }
+)
+```
+
+Reports what happened to a message you deliver or track outside Customer.io's own channels and SDKs. `delivery_id` is the message's `CIO-Delivery-ID` and is required, and so is `metric`, whose accepted values depend on the message's channel. `timestamp`, `recipient` (a string), `reason` and `href` are optional. The endpoint needs no authentication. With the one key `Client`, call `cio.report_metric(...)` directly.
+
+See REST documentation [here](https://customer.io/docs/api/track/#operation/metrics)
 
 ### Send Transactional Messages
 

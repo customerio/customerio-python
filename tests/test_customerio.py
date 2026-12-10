@@ -1034,6 +1034,54 @@ class TestCustomerIO(HTTPSTestCase):
                 self.cio.submit_form("signup", data)
         self.assertEqual(requests_seen, [])
 
+    def test_report_metric_call(self):
+        requests_seen = []
+
+        def check_request(body, resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": _basic_auth_str("siteid", "apikey"),
+                    "content_type": "application/json",
+                    "url_suffix": "/api/v1/metrics",
+                    "body": body,
+                },
+            )
+
+        data = {
+            "delivery_id": "RPILAgUBcRhIBqSfeiIwdIYJKxTY",
+            "metric": "clicked",
+            "timestamp": datetime(2026, 1, 2, tzinfo=timezone.utc),
+            "recipient": "person@example.com",
+            "href": "https://example.com/pricing",
+        }
+        expected = dict(data, timestamp=1767312000)
+        self.cio.http.hooks = dict(response=partial(check_request, expected))
+        resp = self.cio.report_metric(data)
+        self.assertEqual(resp.status_code, 200)
+
+        minimal = {"delivery_id": "RPILAgUBcRhIBqSfeiIwdIYJKxTY", "metric": "opened"}
+        self.cio.http.hooks = dict(response=partial(check_request, minimal))
+        self.cio.report_metric(minimal)
+        self.assertEqual(len(requests_seen), 2)
+        self.assertEqual(
+            requests_seen[0].url,
+            f"https://{self.server.server_address[0]}:{self.server.server_port}/api/v1/metrics",
+        )
+
+    def test_report_metric_requires_a_delivery_id(self):
+        requests_seen = []
+        self.cio.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for data in (None, [], "opened", [("delivery_id", "abc")]):
+            with self.assertRaisesRegex(CustomerIOException, "^data must be a dict$"):
+                self.cio.report_metric(data)
+        for data in ({}, {"metric": "opened"}, {"delivery_id": ""}, {"delivery_id": None}):
+            with self.assertRaisesRegex(CustomerIOException, "^delivery_id is required$"):
+                self.cio.report_metric(data)
+        self.assertEqual(requests_seen, [])
+
     def test_add_customers_to_segment_call(self):
         requests_seen = []
 
