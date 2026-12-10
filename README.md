@@ -80,6 +80,8 @@ cio = CustomerIO(site_id, api_key, region=Regions.US)
 ```
 `region` is optional and takes one of two values—`Regions.US` or `Regions.EU`. If you do not specify your region, we assume that your account is based in the US (`Regions.US`). If your account is based in the EU and you do not provide the correct region (`Regions.EU`), we'll route requests to our EU data centers accordingly, however this may cause data to be logged in the US. 
 
+Each client (`CustomerIO`, `APIClient`, `Client` and `PipelinesClient`) has a `close()` method: call it when you are done to release the HTTP connection pool, or use the client in a `with` block, which closes it for you.
+
 ### Create or update a Customer.io customer profile
 
 ```python
@@ -232,7 +234,7 @@ Supported platforms are `ios` and `android`.
 Optionally, `last_used` can be passed in to specify the last touch of the device. Otherwise, this attribute is set by the API.
 
 ```python
-cio.add_device(customer_id="1", device_id='device_hash', platform='ios', last_used=1514764800})
+cio.add_device(customer_id="1", device_id="device_hash", platform="ios", last_used=1514764800)
 ```
 
 This method returns nothing.
@@ -406,6 +408,94 @@ request = SendPushRequest(
 )
 
 response = client.send_push(request)
+print(response)
+```
+
+## SMS
+
+SendSMSRequest requires:
+* `transactional_message_id`: the ID of the transactional SMS message you want to send.
+* an `identifiers` object containing the `id` or `email` of your recipient. If the profile does not exist, Customer.io will create it.
+
+`to` is the phone number in E.164 format.
+
+Use `send_sms` referencing your request to send a transactional message. [Learn more about transactional messages and `SendSMSRequest` properties](https://customer.io/docs/journeys/transactional-api).
+
+```python
+from customerio import APIClient, Regions, SendSMSRequest
+
+client = APIClient("your API key", region=Regions.US)
+
+request = SendSMSRequest(
+    transactional_message_id="3",
+    to="+15551234567",
+    message_data={
+        "name": "person",
+    },
+    identifiers={
+        "id": "2",
+    },
+)
+
+response = client.send_sms(request)
+print(response)
+```
+
+## In-app
+
+SendInAppRequest requires:
+* `transactional_message_id`: the ID of the transactional in-app message you want to send.
+* an `identifiers` object containing the `id` or `email` of your recipient. If the profile does not exist, Customer.io will create it.
+
+The message shows in your app, through the Customer.io SDK, on the devices of the person you identify. Your workspace needs in-app messaging enabled.
+
+Use `send_in_app` referencing your request to send a transactional message. [Learn more about transactional messages and `SendInAppRequest` properties](https://customer.io/docs/journeys/transactional-api).
+
+```python
+from customerio import APIClient, Regions, SendInAppRequest
+
+client = APIClient("your API key", region=Regions.US)
+
+request = SendInAppRequest(
+    transactional_message_id="3",
+    message_data={
+        "name": "person",
+    },
+    identifiers={
+        "id": "2",
+    },
+)
+
+response = client.send_in_app(request)
+print(response)
+```
+
+## Inbox
+
+SendInboxMessageRequest requires:
+* `transactional_message_id`: the ID of the transactional inbox message you want to send.
+* an `identifiers` object containing the `id` or `email` of your recipient. If the profile does not exist, Customer.io will create it.
+
+Inbox messages deliver a JSON payload to your web app through the Customer.io JavaScript SDK, for a notification center or message feed.
+
+Use `send_inbox_message` referencing your request to send a transactional message. [Learn more about transactional messages and `SendInboxMessageRequest` properties](https://customer.io/docs/journeys/transactional-api).
+
+```python
+from customerio import APIClient, Regions, SendInboxMessageRequest
+
+client = APIClient("your API key", region=Regions.US)
+
+request = SendInboxMessageRequest(
+    transactional_message_id="3",
+    message_data={
+        "name": "person",
+    },
+    identifiers={
+        "id": "2",
+    },
+)
+
+response = client.send_inbox_message(request)
 print(response)
 ```
 
