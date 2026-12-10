@@ -21,6 +21,7 @@ from customerio import (
     SendSMSRequest,
     SendWhatsAppRequest,
     TriggerBroadcastRequest,
+    TriggerNewsletterRequest,
 )
 from tests.server import (
     AUDIT_LOG,
@@ -2346,6 +2347,156 @@ class TestAPIClient(HTTPSTestCase):
         with self.assertRaisesRegex(CustomerIOException, "^timezone is required$"):
             c.schedule_newsletter(7, {"scheduled_at": 1719849600})
         self.assertEqual(requests_seen, [])
+
+    def test_trigger_newsletter_default_audience(self):
+        # Without a request the body is an empty object.
+        seen = self._expect_post("/v1/newsletters/7/triggers", {})
+        self.assertEqual(self.client.trigger_newsletter(7), {})
+        self.client.trigger_newsletter("7", TriggerNewsletterRequest())
+        self.client.trigger_newsletter(7, {})
+        self.assertEqual([request.body for request in seen], [b"{}"] * 3)
+
+        body = {"data": {"headline": "Sale"}, "scheduled_at": 1796128200}
+        seen_data = self._expect_post("/v1/newsletters/7/triggers", body)
+        self.client.trigger_newsletter(7, TriggerNewsletterRequest(**body))
+        self.assertEqual(len(seen_data), 1)
+
+    def test_trigger_newsletter_audiences(self):
+        segment = {"segment": {"id": 3}}
+        device = {"device_attribute": {"field": "id", "operator": "exists"}}
+        cases = [
+            {"recipients": segment, "filter": device},
+            {"ids": ["1", "2"], "id_ignore_missing": True, "filter": device},
+            {
+                "emails": ["a@example.com"],
+                "email_ignore_missing": True,
+                "email_add_duplicates": False,
+            },
+            {
+                "phones": ["+12065550101"],
+                "phone_ignore_missing": True,
+                "phone_add_duplicates": True,
+            },
+            {
+                "per_user_data": [{"phone": "+12065550101", "data": {"code": "A1"}}],
+                "phone_ignore_missing": True,
+            },
+            {"data_file_url": "https://example.com/people.jsonl", "email_add_duplicates": True},
+        ]
+        for body in cases:
+            seen = self._expect_post("/v1/newsletters/7/triggers", body)
+            self.client.trigger_newsletter(7, TriggerNewsletterRequest(**body))
+            # The same keys as a dict are sent as given.
+            self.client.trigger_newsletter(7, dict(body))
+            self.assertEqual(len(seen), 2)
+
+    def test_trigger_newsletter_options(self):
+        body = {
+            "ids": ["1"],
+            "data": {"headline": "Sale"},
+            "scheduled_at": 1796128200,
+            "expires_after": 3600,
+            "rate_limit": {"rate": 1000, "period": "hour", "spread": False},
+            "filter": {"segment": {"id": 4}},
+        }
+        seen = self._expect_post("/v1/newsletters/7/triggers", body)
+        self.client.trigger_newsletter(7, TriggerNewsletterRequest(**body))
+
+        # A datetime is sent as a Unix timestamp, like elsewhere in the client.
+        seen_dt = self._expect_post(
+            "/v1/newsletters/7/triggers", {"ids": ["1"], "scheduled_at": 1796128200}
+        )
+        scheduled = datetime.fromtimestamp(1796128200, tz=timezone.utc)
+        self.client.trigger_newsletter(
+            7, TriggerNewsletterRequest(ids=["1"], scheduled_at=scheduled)
+        )
+        self.assertEqual((len(seen), len(seen_dt)), (1, 1))
+
+    def test_trigger_newsletter_request_fields(self):
+        with self.assertRaises(TypeError):
+            TriggerNewsletterRequest({"segment": {"id": 3}})
+        # Only the keys the trigger endpoint documents can be set.
+        for key in ("send_to_everyone", "acknowledge_recent_trigger", "name"):
+            with self.assertRaises(TypeError):
+                TriggerNewsletterRequest(**{key: True})
+
+    def test_trigger_newsletter_allows_one_audience(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        message = (
+            "^only one of recipients, ids, emails, phones, per_user_data, data_file_url "
+            "can be given$"
+        )
+        for request in (
+            TriggerNewsletterRequest(ids=["1"], emails=["a@example.com"]),
+            TriggerNewsletterRequest(phones=["+12065550101"], recipients={"segment": {"id": 3}}),
+            TriggerNewsletterRequest(ids=[], data_file_url="https://example.com/people.jsonl"),
+            {"phones": ["+12065550101"], "per_user_data": []},
+        ):
+            with self.assertRaisesRegex(CustomerIOException, message):
+                self.client.trigger_newsletter(7, request)
+        self.assertEqual(requests_seen, [])
+
+    def test_trigger_newsletter_requires_args(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for newsletter_id in (None, ""):
+            with self.assertRaisesRegex(CustomerIOException, "^newsletter_id is required$"):
+                self.client.trigger_newsletter(newsletter_id)
+        for request in ("ids", ["1"], 7, TriggerBroadcastRequest(ids=["1"])):
+            with self.assertRaisesRegex(
+                CustomerIOException, "^request must be a dict or a TriggerNewsletterRequest$"
+            ):
+                self.client.trigger_newsletter(7, request)
+        self.assertEqual(requests_seen, [])
+
+    def test_cancel_newsletter_trigger(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "POST")
+            self.assertIsNone(request.body)
+            self.assertNotIn("Content-Type", request.headers)
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            self.assertTrue(
+                request.url.endswith("/v1/newsletters/7/triggers/12/cancel"),
+                f"url: {request.url} expected suffix: /v1/newsletters/7/triggers/12/cancel",
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertEqual(self.client.cancel_newsletter_trigger(7, 12), {})
+        self.client.cancel_newsletter_trigger("7", "12")
+        self.assertEqual(len(requests_seen), 2)
+
+    def test_cancel_newsletter_trigger_requires_ids(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for missing in (None, ""):
+            with self.assertRaisesRegex(CustomerIOException, "^newsletter_id is required$"):
+                self.client.cancel_newsletter_trigger(missing, 12)
+            with self.assertRaisesRegex(CustomerIOException, "^newsletter_id is required$"):
+                self.client.cancel_newsletter_trigger(missing, missing)
+            with self.assertRaisesRegex(CustomerIOException, "^trigger_id is required$"):
+                self.client.cancel_newsletter_trigger(7, missing)
+        self.assertEqual(requests_seen, [])
+
+    def test_newsletter_trigger_ids_are_escaped(self):
+        seen = self._expect_post("/v1/newsletters/1%2F2%3F/triggers", {"ids": ["1"]})
+        self.client.trigger_newsletter("1/2?", {"ids": ["1"]})
+        self.assertEqual(len(seen), 1)
+
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            suffix = "/v1/newsletters/1%2F2%3F/triggers/3%2F4/cancel"
+            self.assertTrue(resp.request.url.endswith(suffix), resp.request.url)
+
+        self.client.http.hooks = dict(response=check_request)
+        self.client.cancel_newsletter_trigger("1/2?", "3/4")
+        self.assertEqual(len(requests_seen), 1)
 
     def test_list_collections(self):
         seen = self._expect_get("/v1/collections")

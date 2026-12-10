@@ -179,6 +179,33 @@ TRIGGER_BROADCAST_FIELD_MAP = {
     )
 }
 
+# The ways to give a repeatable send trigger its audience; a request may use one at most.
+TRIGGER_NEWSLETTER_AUDIENCE_FIELDS = (
+    "recipients",
+    "ids",
+    "emails",
+    "phones",
+    "per_user_data",
+    "data_file_url",
+)
+
+TRIGGER_NEWSLETTER_FIELD_MAP = {
+    field: field
+    for field in TRIGGER_NEWSLETTER_AUDIENCE_FIELDS
+    + (
+        "data",
+        "id_ignore_missing",
+        "email_ignore_missing",
+        "email_add_duplicates",
+        "phone_ignore_missing",
+        "phone_add_duplicates",
+        "scheduled_at",
+        "expires_after",
+        "rate_limit",
+        "filter",
+    )
+}
+
 
 class APIClient(ClientBase):
     def __init__(
@@ -1872,6 +1899,60 @@ class APIClient(ClientBase):
         resp = self.send_request("POST", url, options)
         return resp.json()
 
+    def trigger_newsletter(self, newsletter_id, request=None):
+        """Trigger a repeatable send and return the trigger (``{"id": ...}``).
+
+        A repeatable send is called a newsletter in the API. It must be active, and
+        you can't trigger it while it is paused: the API answers 400 otherwise.
+        ``request`` is a :class:`TriggerNewsletterRequest` or a dict with the same
+        keys, sent as the request body. Leave it out, or give no audience, to send to
+        the people who match the conditions you set on the repeatable send; the API
+        answers 422 when it has none. Give at most one of ``recipients``, ``ids``,
+        ``emails``, ``phones``, ``per_user_data`` and ``data_file_url``; more than one
+        raises :class:`CustomerIOException` before anything is sent. The returned
+        ``id`` is the trigger id for :meth:`cancel_newsletter_trigger`.
+
+        The API accepts one trigger request every 10 seconds, across the repeatable
+        sends and broadcasts in your workspace, and answers 429 to the next one. It
+        also answers 429 while the repeatable send has 5 unfinished triggers, and 422
+        when the repeatable send uses the Daily ramp rate limit.
+        """
+        if request is None:
+            request = {}
+        elif isinstance(request, TriggerNewsletterRequest):
+            request = request._to_dict()
+        elif not isinstance(request, dict):
+            raise CustomerIOException("request must be a dict or a TriggerNewsletterRequest")
+        audience = [
+            field for field in TRIGGER_NEWSLETTER_AUDIENCE_FIELDS if request.get(field) is not None
+        ]
+        if len(audience) > 1:
+            raise CustomerIOException(
+                "only one of " + ", ".join(TRIGGER_NEWSLETTER_AUDIENCE_FIELDS) + " can be given"
+            )
+        url = self._newsletter_url(newsletter_id) + "/triggers"
+        resp = self.send_request("POST", url, request)
+        return resp.json()
+
+    def cancel_newsletter_trigger(self, newsletter_id, trigger_id):
+        """Cancel a trigger you sent to a repeatable send (a newsletter in the API).
+
+        Returns ``{"id": ..., "cancelled_at": ...}``, the trigger id and the Unix
+        timestamp in seconds when it was canceled. ``trigger_id`` is the ``id`` that
+        :meth:`trigger_newsletter` returned. A trigger that has not started never
+        sends, and one that is sending with a rate limit stops at its next batch.
+        Cancelling a trigger that is already canceled succeeds and returns the time of
+        the first cancel. The API answers 404, raised as :class:`CustomerIOException`,
+        when the trigger does not exist for this repeatable send, and 409 when it
+        already ended or expired or is sending without a rate limit.
+        """
+        # The newsletter id is checked first, so a missing one is reported as such.
+        newsletter_url = self._newsletter_url(newsletter_id)
+        trigger = _path_segment("trigger_id", trigger_id)
+        url = f"{newsletter_url}/triggers/{trigger}/cancel"
+        resp = self.send_request("POST", url)
+        return resp.json()
+
     def _newsletter_url(self, newsletter_id):
         return f"{self.url}/v1/newsletters/{_path_segment('newsletter_id', newsletter_id)}"
 
@@ -3347,3 +3428,94 @@ class TriggerBroadcastRequest:
     def _to_dict(self):
         """Build a request payload from the object."""
         return _payload_from_fields(self, TRIGGER_BROADCAST_FIELD_MAP)
+
+
+class TriggerNewsletterRequest:
+    """The options for triggering a repeatable send (a newsletter in the API) with
+    :meth:`APIClient.trigger_newsletter`. Every option is keyword-only and optional,
+    and only the ones you set are sent.
+
+    The audience, at most one of these; with none, Customer.io sends to the people
+    who match the conditions you set on the repeatable send, and the API answers 422
+    when it has none:
+
+    * ``recipients``: the conditions that define the people who get the repeatable
+      send, evaluated when the trigger sends.
+    * ``ids``, ``emails``: lists of people's ids or email addresses.
+    * ``phones``: a list of phone numbers, matched to the ``phone`` attribute of people
+      in your workspace; include the country code.
+    * ``per_user_data``: a list of dicts, each with an ``id``, ``email`` or ``phone``
+      and that person's ``data``.
+    * ``data_file_url``: the URL of a JSON Lines file with one such entry per line.
+
+    Each person must already exist: the trigger cannot create people. ``ids``,
+    ``emails``, ``phones`` and ``per_user_data`` take up to 10,000 people each, and the
+    API answers 422 when one of them is an empty list.
+
+    The other options:
+
+    * ``data``: a dict for the message's Liquid, as ``{{trigger.<key>}}``, up to 50KB
+      by default.
+    * ``id_ignore_missing``, ``email_ignore_missing``, ``phone_ignore_missing``:
+      ``True`` skips ids, addresses or numbers that match no person and sends to the
+      rest, instead of failing the trigger.
+    * ``email_add_duplicates``, ``phone_add_duplicates``: ``True`` sends to every
+      person with an address or number that belongs to more than one person, instead
+      of failing the trigger. The phone flags apply to ``phones`` and to the
+      ``phone`` key in ``per_user_data`` and ``data_file_url`` entries.
+    * ``scheduled_at``: the Unix timestamp in seconds when the trigger sends; ``0`` or
+      unset sends now. A timestamp more than 5 minutes in the past is refused. Cancel
+      a trigger with :meth:`APIClient.cancel_newsletter_trigger`.
+    * ``expires_after``: seconds after the send starts that the trigger expires, up
+      to 2592000 (30 days); unsent messages are discarded. ``0`` or unset uses the
+      expiry of the repeatable send.
+    * ``rate_limit``: a dict like ``{"rate": 1000, "period": "hour"}`` (``period`` is
+      ``"minute"``, ``"hour"`` or ``"day"``; optional ``spread``, ``True`` by default)
+      that sends at that rate instead of all at once. Unset uses the rate limit of
+      the repeatable send.
+    * ``filter``: conditions, including device attributes, that limit the audience to
+      the people who also match them, checked when the trigger sends. Send it with
+      ``recipients``, a list that is not empty, or ``data_file_url``; otherwise the
+      API answers 422.
+    """
+
+    def __init__(
+        self,
+        *,
+        recipients=None,
+        ids=None,
+        emails=None,
+        phones=None,
+        per_user_data=None,
+        data_file_url=None,
+        data=None,
+        id_ignore_missing=None,
+        email_ignore_missing=None,
+        email_add_duplicates=None,
+        phone_ignore_missing=None,
+        phone_add_duplicates=None,
+        scheduled_at=None,
+        expires_after=None,
+        rate_limit=None,
+        filter=None,
+    ):
+        self.recipients = recipients
+        self.ids = ids
+        self.emails = emails
+        self.phones = phones
+        self.per_user_data = per_user_data
+        self.data_file_url = data_file_url
+        self.data = data
+        self.id_ignore_missing = id_ignore_missing
+        self.email_ignore_missing = email_ignore_missing
+        self.email_add_duplicates = email_add_duplicates
+        self.phone_ignore_missing = phone_ignore_missing
+        self.phone_add_duplicates = phone_add_duplicates
+        self.scheduled_at = scheduled_at
+        self.expires_after = expires_after
+        self.rate_limit = rate_limit
+        self.filter = filter
+
+    def _to_dict(self):
+        """Build a request payload from the object."""
+        return _payload_from_fields(self, TRIGGER_NEWSLETTER_FIELD_MAP)

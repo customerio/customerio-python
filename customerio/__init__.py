@@ -7,6 +7,7 @@ from customerio.api import (
     SendSMSRequest,
     SendWhatsAppRequest,
     TriggerBroadcastRequest,
+    TriggerNewsletterRequest,
 )
 from customerio.client import Client
 from customerio.client_base import CustomerIOException, KeyCapabilityError
@@ -29,4 +30,5 @@ __all__ = [
     "SendSMSRequest",
     "SendWhatsAppRequest",
     "TriggerBroadcastRequest",
+    "TriggerNewsletterRequest",
 ]

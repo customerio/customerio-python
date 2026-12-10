@@ -979,6 +979,45 @@ client.delete_newsletter(newsletter_id)
 
 With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.list_newsletters()`.
 
+## Trigger repeatable sends
+
+You can trigger a repeatable send (called a newsletter in the API) and cancel its triggers using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the repeatable send and of the trigger.
+
+* `trigger_newsletter(newsletter_id, request=None)`: sends the repeatable send and returns `{"id": ...}`, the trigger id. `request` is a `TriggerNewsletterRequest` or a dict with the same keys. Without one, or without an audience in it, it goes to the people who match the conditions you set on the repeatable send; the API answers 422 when it has none. The repeatable send must be active and not paused, or the API answers 400.
+* `cancel_newsletter_trigger(newsletter_id, trigger_id)`: cancels a trigger and returns `{"id": ..., "cancelled_at": ...}`. A trigger that has not started never sends, and one that is sending with a rate limit stops at its next batch. Cancelling it again returns the time of the first cancel. The API answers 404 when the trigger does not exist for this repeatable send, and 409 when it already ended or expired, or is sending without a rate limit.
+
+`TriggerNewsletterRequest` takes keyword arguments, and only the ones you set are sent:
+
+* The audience, at most one of: `recipients` (conditions evaluated when the trigger sends), `ids`, `emails`, `phones` (matched to the `phone` attribute; include the country code), `per_user_data` (a list of dicts with an `id`, `email` or `phone` and that person's `data`) and `data_file_url` (a JSON Lines file with one such entry per line). Passing more than one raises `CustomerIOException`. The people must already exist in your workspace, the lists take up to 10,000 people, and an empty list is refused with a 422.
+* `data`: values for the message's Liquid, as `{{trigger.<key>}}`.
+* `id_ignore_missing`, `email_ignore_missing`, `phone_ignore_missing`: `True` skips people who don't exist instead of failing the trigger. `email_add_duplicates`, `phone_add_duplicates`: `True` sends to every person who holds an address or number instead of failing the trigger. The phone flags also apply to the `phone` key in `per_user_data` and `data_file_url` entries.
+* `scheduled_at`: a Unix timestamp in seconds to send at, instead of now. `expires_after`: seconds after the send starts past which unsent messages are discarded, up to 30 days; unset uses the expiry of the repeatable send. `rate_limit`: a dict like `{"rate": 1000, "period": "hour"}` to send at that rate instead of all at once; unset uses the rate limit of the repeatable send.
+* `filter`: conditions, including device attributes, that limit the audience to the people who also match them. Send it with `recipients`, a non-empty list or `data_file_url`, or the API answers 422.
+
+```python
+import time
+
+from customerio import APIClient, Regions, TriggerNewsletterRequest
+
+client = APIClient("your API key", region=Regions.US)
+
+trigger = client.trigger_newsletter(
+    newsletter_id,
+    TriggerNewsletterRequest(
+        ids=["42", "43"],
+        id_ignore_missing=True,
+        data={"headline": "Our spring sale starts today"},
+        scheduled_at=int(time.time()) + 3600,
+    ),
+)
+
+client.cancel_newsletter_trigger(newsletter_id, trigger["id"])
+```
+
+The API accepts one trigger request every 10 seconds across the repeatable sends and broadcasts in your workspace, and answers 429 to the next one. It also answers 429 while a repeatable send has 5 unfinished triggers, and 422 when the repeatable send uses the Daily ramp rate limit.
+
+With the one key `Client`, the same calls are on `cio.api_client`, for example `cio.api_client.trigger_newsletter(newsletter_id)`.
+
 ## Read collections
 
 Collections are tables of data, like a product catalog, that your messages can use. The `APIClient` reads them with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). A `collection_id` is the collection's numeric id; write and source ids are strings.
