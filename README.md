@@ -310,9 +310,10 @@ To use the [Transactional API](https://customer.io/docs/journeys/transactional-a
 SendEmailRequest requires:
 * `transactional_message_id`: the ID of the transactional message you want to send, or the `body`, `_from`, and `subject` of a new message.
 * `to`: the email address of your recipients 
-* an `identifiers` object containing the `email` and/or `id` of your recipient. If the person you reference by email or ID does not exist, Customer.io creates them.
 * a `message_data` object containing properties that you want reference in your message using Liquid.
 * You can also send attachments with your message. Use `attach` to encode attachments.
+
+An `identifiers` object containing the `email` and/or `id` of your recipient is optional when `to` is a single address: leave it out and Customer.io uses that address as the person's `email` identifier. If the person you reference does not exist, Customer.io creates them.
 
 Use `send_email` referencing your request to send a transactional message. [Learn more about transactional messages and `SendEmailRequest` properties](https://customer.io/docs/journeys/transactional-api).
 
