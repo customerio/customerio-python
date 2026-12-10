@@ -92,18 +92,32 @@ class CustomerIO(ClientBase):
         url = self.get_customer_query_string(id)
         return self.send_request("PUT", url, kwargs)
 
-    def track(self, customer_id, name, data=None, id=None, timestamp=None):
-        """Track an event for a given customer_id."""
+    def track(self, customer_id, name, data=None, id=None, timestamp=None, *, event_type=None):
+        """Track an event for a given customer_id.
+
+        ``event_type`` (keyword-only, optional) sets the event's top-level ``type``:
+        ``"page"`` for a website page view, ``"screen"`` for a mobile app screen view
+        (``name`` is then the page or screen the person viewed), or ``"event"``. It is
+        sent as given when set and left out when ``None``, so the event gets the
+        ``event`` type.
+        """
         if customer_id is None or customer_id == "":
             raise CustomerIOException("customer_id cannot be blank in track")
         url = self.get_event_query_string(customer_id)
-        post_data = self._build_event(name, data, id=id, timestamp=timestamp)
+        post_data = self._build_event(name, data, id=id, timestamp=timestamp, event_type=event_type)
         return self.send_request("POST", url, post_data)
 
-    def track_anonymous(self, anonymous_id, name, data=None, id=None, timestamp=None):
-        """Track an event for a given anonymous_id."""
+    def track_anonymous(
+        self, anonymous_id, name, data=None, id=None, timestamp=None, *, event_type=None
+    ):
+        """Track an event for a given anonymous_id.
+
+        ``event_type`` (keyword-only, optional) sets the event's top-level ``type``,
+        as in :meth:`track`: ``"page"``, ``"screen"`` or ``"event"``. It is sent as
+        given when set and left out when ``None``.
+        """
         url = self.get_events_query_string()
-        post_data = self._build_event(name, data, id=id, timestamp=timestamp)
+        post_data = self._build_event(name, data, id=id, timestamp=timestamp, event_type=event_type)
         if anonymous_id is not None and anonymous_id != "":
             post_data["anonymous_id"] = anonymous_id
 
@@ -144,11 +158,13 @@ class CustomerIO(ClientBase):
 
         return self.send_request("POST", url, post_data)
 
-    def _build_event(self, name, data=None, id=None, timestamp=None):
+    def _build_event(self, name, data=None, id=None, timestamp=None, event_type=None):
         post_data = {
             "name": name,
             "data": self._sanitize(data or {}),
         }
+        if event_type is not None:
+            post_data["type"] = event_type
         if id is not None:
             post_data["id"] = id
         if timestamp is not None:

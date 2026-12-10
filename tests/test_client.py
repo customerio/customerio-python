@@ -219,6 +219,26 @@ class TestClientRequests(HTTPSTestCase):
         self._expect(http, "POST", "/api/v1/customers/user_123/events")
         self.cio.pageview("user_123", "/pricing")
 
+    def test_track_and_track_anonymous_send_the_event_type(self):
+        http = self.cio.track_client.http
+        sent = []
+        http.hooks = dict(
+            response=lambda resp, *args, **kwargs: sent.append(
+                (resp.request.url, json.loads(resp.request.body))
+            )
+        )
+
+        self.cio.track("user_123", "home", event_type="screen")
+        self.cio.track_anonymous("anon_1", "https://example.com/pricing", event_type="page")
+        self.cio.track("user_123", "order_completed")
+
+        self.assertTrue(sent[0][0].endswith("/api/v1/customers/user_123/events"))
+        self.assertEqual(sent[0][1]["type"], "screen")
+        self.assertTrue(sent[1][0].endswith("/api/v1/events"))
+        self.assertEqual(sent[1][1]["type"], "page")
+        self.assertEqual(sent[1][1]["anonymous_id"], "anon_1")
+        self.assertNotIn("type", sent[2][1])
+
     def test_send_methods_go_to_the_app_api_with_bearer(self):
         http = self.cio.api_client.http
         identifiers = {"id": "user_123"}

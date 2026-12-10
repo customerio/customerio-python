@@ -33,6 +33,16 @@ class TestCustomerIOTrackSignatures(unittest.TestCase):
                 recipient="alex.person@example.com",
             )
 
+    def test_event_type_is_keyword_only(self):
+        with self.assertRaises(TypeError):
+            self.cio.track("5", "home", None, None, None, "screen")
+        with self.assertRaises(TypeError):
+            self.cio.track_anonymous("anon-123", "home", None, None, None, "page")
+
+    def test_event_type_is_left_out_when_not_set(self):
+        self.assertNotIn("type", self.cio._build_event("purchase", {"type": "socks"}))
+        self.assertEqual(self.cio._build_event("home", event_type="screen")["type"], "screen")
+
 
 class TestCustomerIO(HTTPSTestCase):
     """Starts server which the client connects to in the following tests"""
@@ -340,6 +350,72 @@ class TestCustomerIO(HTTPSTestCase):
         )
 
         self.cio.track_anonymous("anon-123", "purchase", {"type": "socks"}, timestamp=1561231234)
+
+    def test_track_with_event_type(self):
+        self.cio.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "url_suffix": "/customers/1/events",
+                    "body": {
+                        "name": "home",
+                        "data": {"type": "socks"},
+                        "type": "screen",
+                        "id": "01HB4HBDKTFWYZCK01DMRSWRFD",
+                        "timestamp": 1561231234,
+                    },
+                },
+            )
+        )
+
+        self.cio.track(
+            1,
+            "home",
+            {"type": "socks"},
+            id="01HB4HBDKTFWYZCK01DMRSWRFD",
+            timestamp=1561231234,
+            event_type="screen",
+        )
+
+    def test_track_anonymous_with_event_type(self):
+        self.cio.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "url_suffix": "/events",
+                    "body": {
+                        "name": "https://example.com/pricing",
+                        "data": {},
+                        "type": "page",
+                        "anonymous_id": "anon-123",
+                    },
+                },
+            )
+        )
+
+        self.cio.track_anonymous("anon-123", "https://example.com/pricing", event_type="page")
+
+    def test_track_anonymous_invite_with_event_type(self):
+        self.cio.http.hooks = dict(
+            response=partial(
+                self._check_request,
+                rq={
+                    "method": "POST",
+                    "url_suffix": "/events",
+                    "body": {
+                        "name": "invite",
+                        "data": {"recipient": "alex.person@example.com"},
+                        "type": "event",
+                    },
+                },
+            )
+        )
+
+        self.cio.track_anonymous(
+            None, "invite", {"recipient": "alex.person@example.com"}, event_type="event"
+        )
 
     def test_pageview_call(self):
         self.cio.http.hooks = dict(

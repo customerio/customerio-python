@@ -124,6 +124,17 @@ cio.track(
 
 Pass `id` to provide a unique event identifier for deduplication. Pass `timestamp` to set the event time. These fields are sent as top-level event fields, not as custom attributes in `data`.
 
+### Track a page view or screen view
+
+```python
+cio.track(customer_id="5", name="https://example.com/pricing", event_type="page")
+cio.track(customer_id="5", name="home", event_type="screen")
+```
+
+Pass the keyword-only `event_type` to set the event's top-level `type`: `"page"` for a website page view, `"screen"` for a mobile app screen view, or `"event"`. For page and screen events, `name` is the page or screen the person viewed. Without `event_type`, the event gets the `event` type.
+
+See original REST documentation [here](http://customer.io/docs/api/track/#operation/track)
+
 ### Backfill a custom event
 
 ```python
@@ -159,7 +170,13 @@ cio.track_anonymous(
 
 An anonymous event is an event associated with a person you haven't identified. The event requires an `anonymous_id` representing the unknown person and an event `name`. When you identify a person, you can set their `anonymous_id` attribute. If [event merging](https://customer.io/docs/anonymous-events/#turn-on-merging) is turned on in your workspace, and the attribute matches the `anonymous_id` in one or more events that were logged within the last 30 days, we associate those events with the person.
 
-Like `track`, `track_anonymous` accepts custom event attributes in `data` and optional top-level `id` and `timestamp` fields.
+Like `track`, `track_anonymous` accepts custom event attributes in `data` and optional top-level `id`, `timestamp` and `event_type` fields:
+
+```python
+cio.track_anonymous(
+    anonymous_id="anon-event", name="https://example.com/pricing", event_type="page"
+)
+```
 
 #### Anonymous invite events
 

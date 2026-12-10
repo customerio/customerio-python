@@ -216,15 +216,19 @@ class Client:
         return self.track_client.identify(id, **kwargs)
 
     @_guard("track")
-    def track(self, customer_id, name, data=None, id=None, timestamp=None):
+    def track(self, customer_id, name, data=None, id=None, timestamp=None, *, event_type=None):
         """Track an event for a person. See :meth:`CustomerIO.track`."""
-        return self.track_client.track(customer_id, name, data=data, id=id, timestamp=timestamp)
+        return self.track_client.track(
+            customer_id, name, data=data, id=id, timestamp=timestamp, event_type=event_type
+        )
 
     @_guard("track")
-    def track_anonymous(self, anonymous_id, name, data=None, id=None, timestamp=None):
+    def track_anonymous(
+        self, anonymous_id, name, data=None, id=None, timestamp=None, *, event_type=None
+    ):
         """Track an event for an anonymous visitor. See :meth:`CustomerIO.track_anonymous`."""
         return self.track_client.track_anonymous(
-            anonymous_id, name, data=data, id=id, timestamp=timestamp
+            anonymous_id, name, data=data, id=id, timestamp=timestamp, event_type=event_type
         )
 
     @_guard("track")
