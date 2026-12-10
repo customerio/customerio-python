@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.13.0](https://github.com/customerio/customerio-python/compare/v3.12.0...v3.13.0) (2026-12-10)
+
+
+### Features
+
+* **customers:** list opted-out people ([#196](https://github.com/customerio/customerio-python/issues/196)) ([747144f](https://github.com/customerio/customerio-python/commit/747144f43d9bf67fe5cb67f194f1e8a21bb956ff))
+* **newsletters:** trigger a repeatable send and cancel its triggers ([#200](https://github.com/customerio/customerio-python/issues/200)) ([7898684](https://github.com/customerio/customerio-python/commit/789868464ddb0e38a32408e95d454b4d23e1572e))
+* **track:** add account region, form submit and v2 entity ([#197](https://github.com/customerio/customerio-python/issues/197)) ([4499a09](https://github.com/customerio/customerio-python/commit/4499a09850d43ff59eac389042913fe4793bb80a))
+* **track:** send an event type from track and track_anonymous ([#199](https://github.com/customerio/customerio-python/issues/199)) ([5eb220a](https://github.com/customerio/customerio-python/commit/5eb220a8684fbb8123571fdd0c8bc634e99e7cc8))
+
 ## [3.12.0](https://github.com/customerio/customerio-python/compare/v3.11.0...v3.12.0) (2026-12-08)
 
 
