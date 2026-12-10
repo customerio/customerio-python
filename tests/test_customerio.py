@@ -1082,6 +1082,43 @@ class TestCustomerIO(HTTPSTestCase):
                 self.cio.report_metric(data)
         self.assertEqual(requests_seen, [])
 
+    def test_report_metric_requires_a_metric(self):
+        requests_seen = []
+        self.cio.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        delivery_id = "RPILAgUBcRhIBqSfeiIwdIYJKxTY"
+        for data in (
+            {"delivery_id": delivery_id},
+            {"delivery_id": delivery_id, "metric": None},
+            {"delivery_id": delivery_id, "event": ""},
+            {"delivery_id": delivery_id, "event": None},
+            {"delivery_id": delivery_id, "metric": None, "event": "opened"},
+        ):
+            with self.assertRaises(CustomerIOException) as raised:
+                self.cio.report_metric(data)
+            self.assertEqual(str(raised.exception), "metric is required.")
+        self.assertEqual(requests_seen, [])
+
+    def test_report_metric_named_as_event_is_sent_as_given(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "authorization": _basic_auth_str("siteid", "apikey"),
+                    "content_type": "application/json",
+                    "url_suffix": "/api/v1/metrics",
+                    "body": data,
+                },
+            )
+
+        data = {"delivery_id": "RPILAgUBcRhIBqSfeiIwdIYJKxTY", "event": "opened"}
+        self.cio.http.hooks = dict(response=check_request)
+        self.cio.report_metric(dict(data))
+        self.assertEqual(len(requests_seen), 1)
+
     def test_unsubscribe_call(self):
         requests_seen = []
 

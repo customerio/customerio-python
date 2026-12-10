@@ -41,6 +41,36 @@ def _query_string(params):
     return f"?{urlencode(query)}" if query else ""
 
 
+# What the API answers when a send leaves out one of these fields.
+_MISSING_SEND_FIELD_MESSAGES = {
+    "transactional_message_id": 'Missing required field: "transactional_message_id"',
+    "identifiers": 'Missing required field: "identifiers".',
+}
+
+
+def _require_send_fields(request, fields):
+    """Check a send ``request`` dict has each of ``fields``, in order.
+
+    Raises :class:`CustomerIOException` with the API's own message for the first
+    field that is missing or ``None``, which the API refuses with a 400. Anything
+    other than a dict is sent as before.
+    """
+    if isinstance(request, dict):
+        for field in fields:
+            if request.get(field) is None:
+                raise CustomerIOException(_MISSING_SEND_FIELD_MESSAGES[field])
+
+
+# What the API answers for a collection source with no credentials, by provider.
+# With any other provider it answers this for the provider instead.
+_SOURCE_PROVIDER_MESSAGE = "provider must be s3, gcs or azure"
+_SOURCE_CREDENTIALS_MESSAGES = {
+    "s3": "an s3 source needs access_key_id and secret_access_key",
+    "gcs": "a gcs source needs service_account_key",
+    "azure": "sas_url must be an https URL on blob.core.windows.net",
+}
+
+
 def _snippet_body(name, value):
     """Return the ``{"name": ..., "value": ...}`` body for a snippet create or update.
 
@@ -239,30 +269,35 @@ class APIClient(ClientBase):
     def send_push(self, request):
         if isinstance(request, SendPushRequest):
             request = request._to_dict()
+        _require_send_fields(request, ("transactional_message_id", "identifiers"))
         resp = self.send_request("POST", self.url + "/v1/send/push", request)
         return resp.json()
 
     def send_sms(self, request):
         if isinstance(request, SendSMSRequest):
             request = request._to_dict()
+        _require_send_fields(request, ("transactional_message_id", "identifiers"))
         resp = self.send_request("POST", self.url + "/v1/send/sms", request)
         return resp.json()
 
     def send_whatsapp(self, request):
         if isinstance(request, SendWhatsAppRequest):
             request = request._to_dict()
+        _require_send_fields(request, ("transactional_message_id", "identifiers"))
         resp = self.send_request("POST", self.url + "/v1/send/whatsapp", request)
         return resp.json()
 
     def send_inbox_message(self, request):
         if isinstance(request, SendInboxMessageRequest):
             request = request._to_dict()
+        _require_send_fields(request, ("identifiers", "transactional_message_id"))
         resp = self.send_request("POST", self.url + "/v1/send/inbox_message", request)
         return resp.json()
 
     def send_in_app(self, request):
         if isinstance(request, SendInAppRequest):
             request = request._to_dict()
+        _require_send_fields(request, ("identifiers", "transactional_message_id"))
         resp = self.send_request("POST", self.url + "/v1/send/in_app", request)
         return resp.json()
 
@@ -270,13 +305,16 @@ class APIClient(ClientBase):
         """Start a CSV import, such as a ``device`` import, and return the API response.
 
         ``import_data`` is a dict with the import settings. It needs at least
-        ``data_file_url`` and ``type``. The API checks the other fields.
+        ``data_file_url``, ``type`` and a non-empty ``name``. The API checks the other
+        fields.
         """
         if not isinstance(import_data, dict):
             raise CustomerIOException("import_data must be a dict")
         for field in ("data_file_url", "type"):
             if not import_data.get(field):
                 raise CustomerIOException(f"{field} is required to create an import")
+        if import_data.get("name") is None or import_data.get("name") == "":
+            raise CustomerIOException("name must be a non-empty string")
         resp = self.send_request("POST", self.url + "/v1/imports", {"import": import_data})
         return resp.json()
 
@@ -2265,13 +2303,21 @@ class APIClient(ClientBase):
         Before saving the source, the API lists the bucket and reads the first file
         under ``prefix``, and answers 422 when it can't. The response is
         ``{"source": {...}}``, with the new source's ``id`` and without the
-        credentials.
+        credentials. A missing ``name``, ``provider`` or ``credentials`` raises
+        :class:`CustomerIOException` before anything is sent.
         """
         if not isinstance(source, dict):
             raise CustomerIOException("source must be a dict")
         name = source.get("name")
         if not isinstance(name, str) or name == "":
             raise CustomerIOException("name is required")
+        provider = source.get("provider")
+        if not isinstance(provider, str) or provider.strip() == "":
+            raise CustomerIOException(_SOURCE_PROVIDER_MESSAGE)
+        if not source.get("credentials"):
+            raise CustomerIOException(
+                _SOURCE_CREDENTIALS_MESSAGES.get(provider.strip().lower(), _SOURCE_PROVIDER_MESSAGE)
+            )
         resp = self.send_request("POST", self.url + "/v1/collections/sources", source)
         return resp.json()
 
@@ -2963,8 +3009,8 @@ class APIClient(ClientBase):
         missing required field or more or fewer than one identifier, and 404 for a
         person who doesn't exist, raised as :class:`CustomerIOException` with that
         ``status_code``. A ``request`` that isn't a dict, ``identifiers`` that aren't a
-        dict, or a missing ``notification_type`` raises :class:`CustomerIOException`
-        before anything is sent.
+        dict, a missing ``notification_type``, or missing or empty ``attributes`` or
+        ``content_state`` raises :class:`CustomerIOException` before anything is sent.
         """
         if not isinstance(request, dict):
             raise CustomerIOException("request is required")
@@ -2973,6 +3019,9 @@ class APIClient(ClientBase):
         notification_type = request.get("notification_type")
         if not isinstance(notification_type, str) or notification_type == "":
             raise CustomerIOException("notification_type is required")
+        for field in ("attributes", "content_state"):
+            if not request.get(field):
+                raise CustomerIOException(f"{field} is required to start a live notification")
         resp = self.send_request("POST", f"{self.url}/v1/live_notifications/start", request)
         return resp.json()
 
