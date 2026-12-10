@@ -318,6 +318,16 @@ Reports what happened to a message you deliver or track outside Customer.io's ow
 
 See REST documentation [here](https://customer.io/docs/api/track/#operation/metrics)
 
+### Unsubscribe a person from a delivery
+```python
+cio.unsubscribe(delivery_id)
+cio.unsubscribe(delivery_id, False)  # subscribe them again
+```
+
+For a custom unsubscribe page: sets the `unsubscribed` attribute of the person the message went to and attributes the unsubscribe to that delivery. `unsubscribe=False` sets the attribute back to false. Custom subscription attributes are not changed; update them with `cio.identify(...)`. The request goes to the root of the Track API host and needs no authentication. With the one key `Client`, call it on `cio.track_client`.
+
+See REST documentation [here](https://customer.io/docs/api/track/#operation/unsubscribe)
+
 ### Send Transactional Messages
 
 To use the [Transactional API](https://customer.io/docs/journeys/transactional-api), instantiate the Customer.io object using an [app key](https://customer.io/docs/managing-credentials#app-api-keys) and create a request object for your message type.

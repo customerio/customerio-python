@@ -395,6 +395,32 @@ class CustomerIO(ClientBase):
             raise CustomerIOException("delivery_id is required")
         return self.send_request("POST", f"{self.base_url}/metrics", data)
 
+    def unsubscribe(self, delivery_id, unsubscribe=True):
+        """Unsubscribe the person a message went to (``POST /unsubscribe/{delivery_id}``).
+
+        For a custom unsubscribe page: ``delivery_id`` is the ``CIO-Delivery-ID`` of
+        the message the person unsubscribed from. With ``unsubscribe=True`` (the
+        default) Customer.io sets the person's ``unsubscribed`` attribute to true and
+        attributes the unsubscribe to that delivery; ``unsubscribe=False`` sets it back
+        to false. Custom subscription attributes are not changed: update them with
+        :meth:`identify`.
+
+        The request goes to the root of the Track API host, not under ``/api/v1``,
+        and needs no authentication. Raises :class:`CustomerIOException` before
+        sending when ``delivery_id`` is missing, and when the API refuses the request
+        (400). Returns the response.
+        See https://customer.io/docs/api/track/#operation/unsubscribe
+        """
+        delivery = _path_segment("delivery_id", delivery_id)
+        return self.send_request(
+            "POST", self._track_root_url(f"unsubscribe/{delivery}"), {"unsubscribe": unsubscribe}
+        )
+
+    def _track_root_url(self, path):
+        if self.port == 443:
+            return f"https://{self.host}/{path}"
+        return f"https://{self.host}:{self.port}/{path}"
+
     def _build_session(self):
         session = super()._build_session()
         session.auth = (self.site_id, self.api_key)

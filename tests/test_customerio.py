@@ -1082,6 +1082,57 @@ class TestCustomerIO(HTTPSTestCase):
                 self.cio.report_metric(data)
         self.assertEqual(requests_seen, [])
 
+    def test_unsubscribe_call(self):
+        requests_seen = []
+
+        def check_request(url_suffix, body, resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            self._check_request(
+                resp,
+                rq={
+                    "method": "POST",
+                    "content_type": "application/json",
+                    "url_suffix": url_suffix,
+                    "body": body,
+                },
+            )
+
+        self.cio.http.hooks = dict(
+            response=partial(check_request, "/unsubscribe/RPILAgUBcRhIBqSfeiIwdIYJKxTY", None)
+        )
+        resp = self.cio.unsubscribe("RPILAgUBcRhIBqSfeiIwdIYJKxTY")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(json.loads(requests_seen[0].body), {"unsubscribe": True})
+        self.assertEqual(
+            requests_seen[0].url,
+            f"https://{self.server.server_address[0]}:{self.server.server_port}"
+            "/unsubscribe/RPILAgUBcRhIBqSfeiIwdIYJKxTY",
+        )
+
+        self.cio.http.hooks = dict(
+            response=partial(check_request, "/unsubscribe/a%2Fb%3D%3D", {"unsubscribe": False})
+        )
+        self.cio.unsubscribe("a/b==", False)
+        self.assertEqual(len(requests_seen), 2)
+
+    def test_unsubscribe_requires_a_delivery_id(self):
+        requests_seen = []
+        self.cio.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for delivery_id in (None, ""):
+            with self.assertRaisesRegex(CustomerIOException, "^delivery_id is required$"):
+                self.cio.unsubscribe(delivery_id)
+        self.assertEqual(requests_seen, [])
+
+    def test_unsubscribe_url_is_at_the_host_root(self):
+        cio = CustomerIO(site_id="siteid", api_key="apikey", region=Regions.EU)
+        self.assertEqual(
+            cio._track_root_url("unsubscribe/abc"), "https://track-eu.customer.io/unsubscribe/abc"
+        )
+        cio = CustomerIO(site_id="siteid", api_key="apikey", url_prefix="/custom/api/v1")
+        self.assertEqual(
+            cio._track_root_url("unsubscribe/abc"), "https://track.customer.io/unsubscribe/abc"
+        )
+
     def test_add_customers_to_segment_call(self):
         requests_seen = []
 
