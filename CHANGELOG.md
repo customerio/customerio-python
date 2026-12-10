@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.14.0](https://github.com/customerio/customerio-python/compare/v3.13.0...v3.14.0) (2026-12-10)
+
+
+### Features
+
+* **track:** report delivery metrics ([#202](https://github.com/customerio/customerio-python/issues/202)) ([faff54a](https://github.com/customerio/customerio-python/commit/faff54ad6c47b99520906f55f0cceaf28e09cb91))
+* **track:** unsubscribe a person from a delivery ([#203](https://github.com/customerio/customerio-python/issues/203)) ([62da4d4](https://github.com/customerio/customerio-python/commit/62da4d42850eae7e1ad19890f9568c783faf6eb6))
+
 ## [3.13.0](https://github.com/customerio/customerio-python/compare/v3.12.0...v3.13.0) (2026-12-10)
 
 
