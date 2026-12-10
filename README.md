@@ -247,6 +247,43 @@ Unsuppresses the specified customer. We will remove the supplied id from our sup
 
 See REST documentation [here](https://customer.io/docs/api/track/#operation/unsuppress)
 
+### Find your account region
+```python
+region = cio.get_account_region()
+print(region["region"], region["url"])
+```
+
+Returns `{"url": ..., "region": ..., "environment_id": ...}` for your Track API credentials: the Track API URL to use, `us` or `eu`, and the id of the workspace the credentials are for. Either region's Track API gives the same answer.
+
+See REST documentation [here](https://customer.io/docs/api/track/#operation/getRegion)
+
+### Submit a form
+```python
+cio.submit_form("newsletter-signup", {"email": "cool.person@example.com", "first_name": "Cool"})
+```
+
+Submits a form response. The form id is yours to choose; an id Customer.io doesn't recognize creates a new form connection on the Connections tab of the Integrations page. Field values must be strings, and the fields must hold one identifier, `id` or `email` (as your workspace allows); a person who doesn't exist yet is created.
+
+See REST documentation [here](https://customer.io/docs/api/track/#operation/submitForm)
+
+### Send a single v2 request
+```python
+cio.entity(
+    {
+        "type": "person",
+        "action": "identify",
+        "identifiers": {"id": "5"},
+        "attributes": {"first_name": "Cool"},
+    }
+)
+```
+
+Sends one operation to the v2 entity endpoint, in the same form as one item of `cio.batch([...])`: `type` and `action` choose the operation and the other keys depend on them.
+
+See REST documentation [here](https://customer.io/docs/api/track/#operation/entity)
+
+With the one key `Client`, these calls are on `cio.track_client`.
+
 ### Send Transactional Messages
 
 To use the [Transactional API](https://customer.io/docs/journeys/transactional-api), instantiate the Customer.io object using an [app key](https://customer.io/docs/managing-credentials#app-api-keys) and create a request object for your message type.

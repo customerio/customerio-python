@@ -96,6 +96,8 @@ LIVE_NOTIFICATION = {
     },
 }
 
+ACCOUNT_REGION = {"url": "https://track.customer.io", "region": "us", "environment_id": 3}
+
 
 class Handler(BaseHTTPRequestHandler):
     """Handler definition for the testing server instance.
@@ -245,6 +247,15 @@ class Handler(BaseHTTPRequestHandler):
             body = {"errors": [{"status": "404"}]} if status == 404 else LIVE_NOTIFICATION
             response_body = bytes(json.dumps(body), "utf-8")
             self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+            return
+        # The Track API's account region answers a made-up US workspace.
+        if self.path == "/api/v1/accounts/region":
+            response_body = bytes(json.dumps(ACCOUNT_REGION), "utf-8")
+            self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(response_body)))
             self.end_headers()
