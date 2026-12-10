@@ -417,9 +417,10 @@ class CustomerIO(ClientBase):
         )
 
     def _track_root_url(self, path):
+        host = self.host.strip("/")
         if self.port == 443:
-            return f"https://{self.host}/{path}"
-        return f"https://{self.host}:{self.port}/{path}"
+            return f"https://{host}/{path}"
+        return f"https://{host}:{self.port}/{path}"
 
     def _build_session(self):
         session = super()._build_session()

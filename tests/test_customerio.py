@@ -1133,6 +1133,17 @@ class TestCustomerIO(HTTPSTestCase):
             cio._track_root_url("unsubscribe/abc"), "https://track.customer.io/unsubscribe/abc"
         )
 
+    def test_unsubscribe_url_normalizes_the_host_like_base_url(self):
+        for host in ("https://track.customer.io/", "track.customer.io//"):
+            cio = CustomerIO(site_id="siteid", api_key="apikey", host=host)
+            self.assertEqual(
+                cio._track_root_url("unsubscribe/abc"), "https://track.customer.io/unsubscribe/abc"
+            )
+        cio = CustomerIO(site_id="siteid", api_key="apikey", host="track.customer.io/", port=8443)
+        self.assertEqual(
+            cio._track_root_url("unsubscribe/abc"), "https://track.customer.io:8443/unsubscribe/abc"
+        )
+
     def test_add_customers_to_segment_call(self):
         requests_seen = []
 
