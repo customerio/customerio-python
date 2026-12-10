@@ -108,11 +108,11 @@ def _require_https(name, url):
 class Client:
     """One client for tracking and transactional messages, authenticated with a single key.
 
-    Tracking methods (``identify``, ``track``, ``track_anonymous``, ``pageview``) go to
-    the Track API; ``send_*`` methods go to the App API. Both send the key as a Bearer
-    token. For ``sk_us_…`` / ``sk_eu_…`` keys the region comes from the key: passing the
-    other built-in region (``Regions.US`` or ``Regions.EU``) raises, and a custom
-    ``Region`` is accepted. Legacy keys default to ``Regions.US``.
+    Tracking methods (``identify``, ``track``, ``track_anonymous``, ``pageview``,
+    ``report_metric``) go to the Track API; ``send_*`` methods go to the App API. Both
+    send the key as a Bearer token. For ``sk_us_…`` / ``sk_eu_…`` keys the region comes
+    from the key: passing the other built-in region (``Regions.US`` or ``Regions.EU``)
+    raises, and a custom ``Region`` is accepted. Legacy keys default to ``Regions.US``.
 
     When a call is refused, the method raises a
     :class:`KeyCapabilityError`: before the request when the key's type says so (a
@@ -235,6 +235,11 @@ class Client:
     def pageview(self, customer_id, page, **data):
         """Track a page view for a person. See :meth:`CustomerIO.pageview`."""
         return self.track_client.pageview(customer_id, page, **data)
+
+    @_guard("track")
+    def report_metric(self, data):
+        """Report a delivery metric. See :meth:`CustomerIO.report_metric`."""
+        return self.track_client.report_metric(data)
 
     @_guard("transactional")
     def send_email(self, request):
