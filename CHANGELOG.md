@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.14.1](https://github.com/customerio/customerio-python/compare/v3.14.0...v3.14.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* check required fields before sending ([#206](https://github.com/customerio/customerio-python/issues/206)) ([1788780](https://github.com/customerio/customerio-python/commit/178878032a8a413f684f57da24faf5cf159c59a8))
+
 ## [3.14.0](https://github.com/customerio/customerio-python/compare/v3.13.0...v3.14.0) (2026-12-10)
 
 
