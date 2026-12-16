@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.15.0](https://github.com/customerio/customerio-python/compare/v3.14.1...v3.15.0) (2026-12-16)
+
+
+### Features
+
+* **newsletters:** activate a repeatable send ([#209](https://github.com/customerio/customerio-python/issues/209)) ([4e4d69e](https://github.com/customerio/customerio-python/commit/4e4d69e954b057e26e09160f792c324194f59b1a))
+
 ## [3.14.1](https://github.com/customerio/customerio-python/compare/v3.14.0...v3.14.1) (2026-12-11)
 
 
