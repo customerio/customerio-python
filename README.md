@@ -1066,7 +1066,7 @@ client.update_newsletter_test_group_language(
 
 To create, send, schedule and delete one-time sends, these take a dict sent as given. `send_newsletter` and `schedule_newsletter` deliver messages to real people, the one-time send's whole audience, and so does `create_newsletter` with `send_now` or `scheduled_at`. Try them in a test workspace first.
 
-* `create_newsletter(newsletter)`: create a one-time send. `newsletter` holds a `name` (required), the channel `type` (like `"email"`), the audience in either `recipients` (segment and attribute conditions, one outer `and` list with segments inside an `or` list) or `recipient_file_url` (a CSV of recipients), and the content its channel requires: an email needs `subject` and `body`. The audience can't change later. Without `send_now: True` or a future `scheduled_at` it's created as a draft. Returns `{"newsletter": {...}}` with the new one-time send's `id`.
+* `create_newsletter(newsletter)`: create a one-time send. `newsletter` holds a `name` (required), the channel `type` (like `"email"`), the audience in either `recipients` (segment and attribute conditions, one outer `and` list with segments inside an `or` list) or `recipient_file_url` (a CSV of recipients), and the content its channel requires: an email needs `subject` and `body`. The audience can't change later. Without `send_now: True` or a future `scheduled_at` it's created as a draft. Returns `{"newsletter": {...}}` with the new one-time send's `id`. With `"trigger_mode": "api"` it creates a repeatable send instead (see [Trigger repeatable sends](#trigger-repeatable-sends)).
 * `send_newsletter(newsletter_id, options=None)`: send a draft now. `options` takes optional send settings, like `{"rate_limit_email_rate": 1000, "rate_limit_time_period": 3600}` or `{"expires_after": 21600}`. The API answers 400 when it has already been sent. Returns `{"newsletter": {...}}`.
 * `schedule_newsletter(newsletter_id, options)`: send a draft later, or move its scheduled time. `options` needs `scheduled_at`, an integer Unix timestamp in the future, and `timezone`, like `"America/New_York"`; it also takes `tz_match_enabled` (send at the same local time in each recipient's timezone), `expires_after` and the rate limit settings. `{"scheduled_at": 0}` deschedules it. Returns `{"newsletter": {...}}`.
 * `delete_newsletter(newsletter_id)`: delete a one-time send with its content, settings and metrics. Returns `None`.
@@ -1101,8 +1101,11 @@ With the one key `Client`, the same calls are on `cio.api_client`, for example `
 
 ## Trigger repeatable sends
 
-You can trigger a repeatable send (called a newsletter in the API) and cancel its triggers using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the repeatable send and of the trigger.
+You can create and activate a repeatable send (called a newsletter in the API), trigger it and cancel its triggers using the `APIClient` with an [app key](https://customer.io/docs/managing-credentials#app-api-keys). Ids are the numeric ids of the repeatable send and of the trigger.
 
+To create one, call `create_newsletter` with `"trigger_mode": "api"`, `recipients` and the content its channel requires. The API refuses `send_now`, `scheduled_at`, `recipient_file_url` and `deduped` on a repeatable send, and answers 400 to a `trigger_mode` other than `"api"` or `"none"` (the default, a one-time send). The returned newsletter has `trigger_mode` and `trigger_activated_at`, which is `None` until you activate it.
+
+* `activate_newsletter(newsletter_id)`: activates a repeatable send so you can trigger it, and returns `{"newsletter": {...}}` with `trigger_activated_at` set. The repeatable send needs a valid channel, at least one template and a sender. The API answers 400 when it is already active, canceled, not created with `"trigger_mode": "api"`, missing one of those, or uses a setting repeatable sends do not support, 402 when the Flex wallet cannot pay for it, and 404 when it does not exist.
 * `trigger_newsletter(newsletter_id, request=None)`: sends the repeatable send and returns `{"id": ...}`, the trigger id. `request` is a `TriggerNewsletterRequest` or a dict with the same keys. Without one, or without an audience in it, it goes to the people who match the conditions you set on the repeatable send; the API answers 422 when it has none. The repeatable send must be active and not paused, or the API answers 400.
 * `cancel_newsletter_trigger(newsletter_id, trigger_id)`: cancels a trigger and returns `{"id": ..., "cancelled_at": ...}`. A trigger that has not started never sends, and one that is sending with a rate limit stops at its next batch. Cancelling it again returns the time of the first cancel. The API answers 404 when the trigger does not exist for this repeatable send, and 409 when it already ended or expired, or is sending without a rate limit.
 
@@ -1120,6 +1123,21 @@ import time
 from customerio import APIClient, Regions, TriggerNewsletterRequest
 
 client = APIClient("your API key", region=Regions.US)
+
+created = client.create_newsletter(
+    {
+        "name": "Order shipped",
+        "type": "email",
+        "trigger_mode": "api",
+        "recipients": {"and": [{"or": [{"segment": {"id": 7}}]}]},
+        "subject": "Your order shipped",
+        "body": "<p>{{trigger.headline}}</p>",
+        "from_id": 2,
+    }
+)
+newsletter_id = created["newsletter"]["id"]
+
+client.activate_newsletter(newsletter_id)
 
 trigger = client.trigger_newsletter(
     newsletter_id,
