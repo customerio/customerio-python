@@ -2345,6 +2345,63 @@ class TestAPIClient(HTTPSTestCase):
         self.client.create_newsletter(full)
         self.assertEqual((len(seen), len(seen_full)), (1, 1))
 
+    def test_create_newsletter_trigger_mode(self):
+        # trigger_mode is sent as given, like every other field.
+        for trigger_mode in ("api", "none"):
+            newsletter = {
+                "name": "Order shipped",
+                "type": "email",
+                "trigger_mode": trigger_mode,
+                "recipients": {"and": [{"or": [{"segment": {"id": 7}}]}]},
+                "subject": "Your order shipped",
+                "body": "<p>On its way</p>",
+                "from_id": 3,
+            }
+            seen = self._expect_post("/v1/newsletters", newsletter)
+            self.assertEqual(self.client.create_newsletter(newsletter), {})
+            self.assertEqual(len(seen), 1)
+            self.assertEqual(json.loads(seen[0].body)["trigger_mode"], trigger_mode)
+
+    def test_activate_newsletter(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            request = resp.request
+            requests_seen.append(request)
+            self.assertEqual(request.method, "POST")
+            self.assertIsNone(request.body)
+            self.assertNotIn("Content-Type", request.headers)
+            self.assertEqual(request.headers["Authorization"], "Bearer app_api_key")
+            self.assertTrue(
+                request.url.endswith("/v1/newsletters/7/activate"),
+                f"url: {request.url} expected suffix: /v1/newsletters/7/activate",
+            )
+
+        self.client.http.hooks = dict(response=check_request)
+        self.assertEqual(self.client.activate_newsletter(7), {})
+        self.client.activate_newsletter("7")
+        self.assertEqual(len(requests_seen), 2)
+
+    def test_activate_newsletter_requires_id(self):
+        requests_seen = []
+        self.client.http.hooks = dict(response=lambda resp, *a, **k: requests_seen.append(resp))
+        for missing in (None, ""):
+            with self.assertRaisesRegex(CustomerIOException, "^newsletter_id is required$"):
+                self.client.activate_newsletter(missing)
+        self.assertEqual(requests_seen, [])
+
+    def test_activate_newsletter_id_is_escaped(self):
+        requests_seen = []
+
+        def check_request(resp, *args, **kwargs):
+            requests_seen.append(resp.request)
+            suffix = "/v1/newsletters/1%2F2%3F/activate"
+            self.assertTrue(resp.request.url.endswith(suffix), resp.request.url)
+
+        self.client.http.hooks = dict(response=check_request)
+        self.client.activate_newsletter("1/2?")
+        self.assertEqual(len(requests_seen), 1)
+
     def test_delete_newsletter(self):
         seen = self._expect_delete("/v1/newsletters/7")
         self.assertIsNone(self.client.delete_newsletter(7))

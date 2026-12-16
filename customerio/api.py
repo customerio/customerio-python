@@ -1854,6 +1854,14 @@ class APIClient(ClientBase):
           (and takes ``preheader_text``, ``body_plain``, ``layout_id`` and ``from`` or
           ``from_id``), an SMS or web push message ``body``, an in-app or inbox
           message ``body_json``, and a webhook ``body``, ``request_method`` and ``url``.
+        * ``trigger_mode``: ``"none"`` (the default) for a one-time send, or ``"api"``
+          to create a repeatable send that you trigger through the API. A repeatable
+          send is not active after you create it: call :meth:`activate_newsletter`,
+          then :meth:`trigger_newsletter`. It needs ``recipients``, and the API
+          refuses ``send_now``, ``scheduled_at``, ``recipient_file_url`` and
+          ``deduped`` on it. The response's ``trigger_mode`` shows the mode, and
+          ``trigger_activated_at`` is ``None`` until you activate it. The API answers
+          400 to any other ``trigger_mode``.
 
         Only ``name`` is checked before sending; the API refuses the rest with the
         reason. With ``send_now`` or ``scheduled_at``, the one-time send goes to real
@@ -1935,6 +1943,26 @@ class APIClient(ClientBase):
             raise CustomerIOException("timezone is required")
         url = self._newsletter_url(newsletter_id) + "/schedule"
         resp = self.send_request("POST", url, options)
+        return resp.json()
+
+    def activate_newsletter(self, newsletter_id):
+        """Activate a repeatable send so you can trigger it, and return it.
+
+        A repeatable send is called a newsletter in the API. Create it with
+        :meth:`create_newsletter` and ``"trigger_mode": "api"`` first, then activate
+        it, then send it with :meth:`trigger_newsletter`. The request has no body.
+        The response is ``{"newsletter": {...}}``, with
+        ``trigger_activated_at`` set to the Unix timestamp of the activation.
+
+        The repeatable send needs a valid channel, at least one template and a
+        sender. The API answers 400, raised as :class:`CustomerIOException`, when it
+        is already active ("This newsletter is already activated"), canceled, not
+        created with ``"trigger_mode": "api"``, missing one of those, or uses a
+        setting repeatable sends do not support; 402 when the Flex wallet cannot pay
+        for it; and 404 when it does not exist.
+        """
+        url = self._newsletter_url(newsletter_id) + "/activate"
+        resp = self.send_request("POST", url)
         return resp.json()
 
     def trigger_newsletter(self, newsletter_id, request=None):
