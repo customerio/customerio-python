@@ -13,7 +13,7 @@
 
 # Customer.io Python
 
-This module is tested with Python 3.10 through 3.14. If you're new to Customer.io, we recommend that you integrate with our [Data Pipelines Python library](https://github.com/customerio/cdp-analytics-python) instead.
+This module is tested with Python 3.10 through 3.14. If you send data only to Customer.io, use this library's Track API calls, as [About Customer.io's APIs](https://docs.customer.io/integrations/api/customerio-apis/) recommends. If you also send your data to other destinations, use the Pipelines API instead, through this library's [`PipelinesClient`](#send-data-to-the-pipelines-api) or our [Data Pipelines Python library](https://github.com/customerio/cdp-analytics-python).
 
 ## Installing
 
