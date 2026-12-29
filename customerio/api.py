@@ -3093,9 +3093,10 @@ class APIClient(ClientBase):
     def end_live_notification(self, request):
         """End a running live notification, optionally with a final content state.
 
-        On iOS, the system dismisses the activity from the Lock Screen. On Android, the
-        SDK normally renders the final content as a non-ongoing notification; it
-        cancels the notification only when there's no final notification to render.
+        On iPhone, the final content can stay on the Lock Screen for up to 4 hours;
+        ``dismissal_date`` chooses when iOS removes it. On Android, the SDK normally
+        renders the final content as a non-ongoing notification; it cancels the
+        notification only when there's no final notification to render.
         Returns ``{"instance_id": ...}``. ``request`` is a dict sent as given, like
         ``{"instance_id": ...}``:
 
@@ -3105,8 +3106,13 @@ class APIClient(ClientBase):
           Defaults to the last state you sent.
         * ``attributes``, ``push_payload`` and ``deep_link``: as for
           :meth:`update_live_notification`.
+        * ``dismissal_date``: when iOS removes the ended activity from the Lock
+          Screen, a unix timestamp in seconds no more than 4 hours in the future.
+          Send ``0`` or a time in the past to remove it right away. Leave it out and
+          iOS decides, keeping it for up to 4 hours. Android ignores it.
 
-        The API answers 400 as for :meth:`update_live_notification`. A ``request``
+        The API answers 400 as for :meth:`update_live_notification`, and for a
+        negative ``dismissal_date`` or one more than 4 hours ahead. A ``request``
         that isn't a dict, or a missing ``instance_id``, raises
         :class:`CustomerIOException` before anything is sent.
         """
