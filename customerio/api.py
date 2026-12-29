@@ -2994,23 +2994,29 @@ class APIClient(ClientBase):
         """Start a live notification for a person and return ``{"instance_id": ...}``.
 
         A live notification is an iOS Live Activity or an Android live notification.
-        Customer.io mints an ``instance_id`` (a ULID) for the new activity: pass it to
-        :meth:`update_live_notification`, :meth:`end_live_notification` and
-        :meth:`get_live_notification`. On iOS this delivers a push-to-start event through
-        APNs, which requires iOS 17.2 or later, so the person's device needs a
-        push-to-start token for the ``notification_type`` (the iOS SDK registers one);
-        iOS starts also need a ``push_payload.alert`` with a title and body. On Android
-        it delivers an FCM data message, which the SDK renders without your app being
-        open.
+        The response returns the activity's ``instance_id`` (a ULID), the one you sent or
+        the one Customer.io generated: pass it to :meth:`update_live_notification`,
+        :meth:`end_live_notification` and :meth:`get_live_notification`. On iOS this
+        delivers a push-to-start event through APNs, which requires iOS 17.2 or later,
+        so the person's device needs a push-to-start token for the
+        ``notification_type`` (the iOS SDK registers one); iOS starts also need a
+        ``push_payload.alert`` with a title and body. On Android it delivers an FCM data
+        message, which the SDK renders without your app being open.
 
         ``request`` is a dict sent as given, like ``{"identifiers": {"id": "user_123"},
         "notification_type": "io.customer.livenotifications.segments", "attributes":
         {...}, "content_state": {...}}``:
 
+        * ``instance_id``: your own ID for the activity, optional: a ULID you generated
+          in the last 24 hours, a new one for each person and each activity. A start
+          repeated with the same ``instance_id`` returns it again and doesn't start a
+          second activity, even if the first start failed, so you can safely repeat a
+          start you got no response to. Leave it out and Customer.io generates one.
         * ``identifiers``: the person, required: a dict with exactly one of ``id``,
-          ``email``, ``phone`` or ``internal`` (the person's ``cio_id`` without the
-          ``cio_`` prefix; the API answers 400 for a prefixed value). The person must
-          already exist; anonymous profiles can't be targeted.
+          ``email``, ``phone`` or ``cio_id`` (the ID Customer.io sets for the person,
+          without the ``cio_`` prefix; the API answers 400 for a prefixed value).
+          ``cio_id`` used to be called ``internal``, and that name still works. The
+          person must already exist; anonymous profiles can't be targeted.
         * ``notification_type``: the reverse-DNS identifier of the activity type, like
           ``"io.customer.livenotifications.segments"``, required. It must match a type
           your app registered with the SDK.
@@ -3029,13 +3035,16 @@ class APIClient(ClientBase):
           the alert shown when the activity starts; required for iOS.
         * ``deep_link``: a link to open when the person taps the activity.
         * ``expiration``: when the activity expires, a unix timestamp in seconds no
-          more than 6 hours in the future. Leave it out (or send ``0``) to expire the
-          activity 6 hours after it starts.
+          more than 8 hours in the future; the API answers 400 for a later one. Leave
+          it out (or send ``0``) to expire the activity 8 hours after it starts.
 
         The activity is queued, so :meth:`get_live_notification` can answer 404 for a
         moment after this returns. The API answers 400 for a malformed request, like a
-        missing required field or more or fewer than one identifier, and 404 for a
-        person who doesn't exist, raised as :class:`CustomerIOException` with that
+        missing required field, more or fewer than one identifier or an ``instance_id``
+        that isn't a recent ULID, 404 for a person who doesn't exist, and 409 when you
+        already used the ``instance_id`` to start an activity for another person or
+        another ``notification_type`` (until that first start is processed, it answers
+        200 and sends nothing), raised as :class:`CustomerIOException` with that
         ``status_code``. A ``request`` that isn't a dict, ``identifiers`` that aren't a
         dict, a missing ``notification_type``, or missing or empty ``attributes`` or
         ``content_state`` raises :class:`CustomerIOException` before anything is sent.
