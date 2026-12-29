@@ -3034,14 +3034,24 @@ class APIClient(ClientBase):
         * ``push_payload``: ``{"alert": {"title": ..., "body": ..., "sound": ...}}``,
           the alert shown when the activity starts; required for iOS.
         * ``deep_link``: a link to open when the person taps the activity.
-        * ``expiration``: when the activity expires, a unix timestamp in seconds no
-          more than 8 hours in the future; the API answers 400 for a later one. Leave
-          it out (or send ``0``) to expire the activity 8 hours after it starts.
+        * ``expiration``: when Customer.io marks the activity ``expired``, a unix
+          timestamp in seconds no more than 8 hours in the future; the API answers 400
+          for a later one. After that, Customer.io doesn't send any more updates or
+          ends for the activity. It doesn't change or remove anything on the person's
+          phone: use ``stale_date`` for that. Leave it out, or send ``0`` or a time in
+          the past, and the activity expires 8 hours after it starts.
+        * ``stale_date``: when the activity's content goes out of date on an iPhone,
+          like when a delivery should have arrived, a unix timestamp in seconds in the
+          future and no more than 8 hours away. At about that time, iOS tells your
+          app's widget, and your widget chooses what to show. Set it at least a few
+          minutes ahead, because an iPhone doesn't show an activity that arrives after
+          its ``stale_date``. Android ignores it.
 
         The activity is queued, so :meth:`get_live_notification` can answer 404 for a
         moment after this returns. The API answers 400 for a malformed request, like a
-        missing required field, more or fewer than one identifier or an ``instance_id``
-        that isn't a recent ULID, 404 for a person who doesn't exist, and 409 when you
+        missing required field, more or fewer than one identifier, an ``instance_id``
+        that isn't a recent ULID or a ``stale_date`` that isn't in the future or is
+        more than 8 hours away, 404 for a person who doesn't exist, and 409 when you
         already used the ``instance_id`` to start an activity for another person or
         another ``notification_type`` (until that first start is processed, it answers
         200 and sends nothing), raised as :class:`CustomerIOException` with that
@@ -3080,9 +3090,16 @@ class APIClient(ClientBase):
           the alert to accompany the update. It is optional; an alert needs both its
           ``title`` and ``body``.
         * ``deep_link``: a link to open when the person taps the activity.
+        * ``stale_date``: when the new content goes out of date on an iPhone, a unix
+          timestamp in seconds no more than 8 hours in the future. At about that time,
+          iOS tells your app's widget, and your widget chooses what to show. If the
+          time has already passed, the content is out of date as soon as it arrives.
+          An update without ``stale_date`` clears the earlier one, so send it with
+          every update. Android ignores it.
 
-        The API answers 400 when ``instance_id`` isn't a valid ULID or an alert is
-        missing its ``title`` or ``body``, raised as :class:`CustomerIOException` with
+        The API answers 400 when ``instance_id`` isn't a valid ULID, ``stale_date`` is
+        negative or more than 8 hours in the future, or an alert is missing its
+        ``title`` or ``body``, raised as :class:`CustomerIOException` with
         that ``status_code``. A ``request`` that isn't a dict, or a missing
         ``instance_id``, raises :class:`CustomerIOException` before anything is sent.
         """
@@ -3111,10 +3128,10 @@ class APIClient(ClientBase):
           Send ``0`` or a time in the past to remove it right away. Leave it out and
           iOS decides, keeping it for up to 4 hours. Android ignores it.
 
-        The API answers 400 as for :meth:`update_live_notification`, and for a
-        negative ``dismissal_date`` or one more than 4 hours ahead. A ``request``
-        that isn't a dict, or a missing ``instance_id``, raises
-        :class:`CustomerIOException` before anything is sent.
+        The API answers 400 when ``instance_id`` isn't a valid ULID, an alert is
+        missing its ``title`` or ``body``, or ``dismissal_date`` is negative or more
+        than 4 hours ahead. A ``request`` that isn't a dict, or a missing
+        ``instance_id``, raises :class:`CustomerIOException` before anything is sent.
         """
         self._check_live_notification_instance(request)
         resp = self.send_request("POST", f"{self.url}/v1/live_notifications/end", request)
